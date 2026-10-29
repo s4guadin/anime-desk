@@ -1,0 +1,629 @@
+const $ = (selector) => document.querySelector(selector);
+
+const els = {
+  hero: $('#hero'),
+  genreBar: $('#genre-bar'),
+  rows: $('#rows'),
+  homeStatus: $('#home-status'),
+  homeView: $('#home-view'),
+  browseView: $('#browse-view'),
+  backBtn: $('#back-btn'),
+  animeHead: $('#anime-head'),
+  browseForm: $('#browse-form'),
+  browseQ: $('#browse-q'),
+  browseCat: $('#browse-cat'),
+  filters: $('#filters'),
+  releaseStatus: $('#release-status'),
+  releases: $('#releases'),
+  player: $('#player'),
+  playerTitle: $('#player-title'),
+  playerMeta: $('#player-meta'),
+  playerStatus: $('#player-status'),
+  video: $('#video'),
+  files: $('#files'),
+  closePlayer: $('#close-player'),
+  searchForm: $('#search-form'),
+  searchInput: $('#q'),
+  logo: $('#logo'),
+  homeBtn: $('#home-btn'),
+};
+
+const DIRECT = new Set(['mp4', 'm4v', 'webm', 'ogv']);
+const VIDEO_EXT = new Set(['mp4', 'm4v', 'mkv', 'webm', 'avi', 'mov', 'ogv', 'ts']);
+const HERO_INTERVAL = 9000;
+
+const state = {
+  home: null,
+  anime: null,
+  releases: [],
+  query: '',
+  category: '1_2',
+  filter: 'all',
+  sort: 'seeders',
+  genre: null,
+  heroIndex: 0,
+  heroTimer: null,
+  pollTimer: null,
+  canRemux: false,
+};
+
+/* ---------- utilidades ---------- */
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+function fmtBytes(n) {
+  if (!n) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+const SIZE_RE = /([\d.]+)\s*(B|KiB|MiB|GiB|TiB)/i;
+const SIZE_MULT = { b: 1, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4 };
+
+function sizeBytes(text) {
+  const match = SIZE_RE.exec(String(text || ''));
+  if (!match) return 0;
+  return Number(match[1]) * (SIZE_MULT[match[2].toLowerCase()] || 1);
+}
+
+function shuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function heroMeta(item) {
+  const parts = [];
+  if (item.score) parts.push(`${(item.score / 10).toFixed(1)} ★`);
+  if (item.year) parts.push(item.year);
+  if (item.episodes) parts.push(`${item.episodes} eps`);
+  if (item.format && item.format !== 'TV') parts.push(item.format);
+  return parts.join(' · ') || '—';
+}
+
+/* ---------- navegação ---------- */
+
+function showView(name) {
+  const isHome = name === 'home';
+  els.homeView.classList.toggle('hidden', !isHome);
+  els.browseView.classList.toggle('hidden', isHome);
+  if (isHome) startHeroTimer();
+  else stopHeroTimer();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+/* ---------- home ---------- */
+
+async function loadHome() {
+  showView('home');
+  if (state.home) {
+    renderHome();
+    return;
+  }
+
+  els.homeStatus.textContent = 'Carregando catálogo…';
+  try {
+    const res = await fetch('/api/home');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao carregar');
+    state.home = data;
+    state.heroIndex = 0;
+    els.homeStatus.textContent = '';
+    renderHome();
+  } catch (err) {
+    els.homeStatus.textContent = `Não foi possível carregar o catálogo: ${err.message}`;
+  }
+}
+
+function renderHome() {
+  if (!state.home) return;
+  renderGenreBar();
+  renderHero();
+  renderRows();
+  startHeroTimer();
+}
+
+function renderHero() {
+  const items = state.home?.hero || [];
+  if (!items.length) return;
+
+  state.heroIndex %= items.length;
+  const item = items[state.heroIndex];
+
+  els.hero.style.backgroundImage =
+    `linear-gradient(90deg, rgba(8,10,16,.97) 0%, rgba(8,10,16,.78) 42%, rgba(8,10,16,.22) 100%), ` +
+    `url("${item.banner}")`;
+
+  const genres = item.genres.slice(0, 4)
+    .map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`)
+    .join('');
+
+  els.hero.innerHTML = `
+    <div class="hero-content">
+      <p class="kicker">Destaque</p>
+      <h2>${escapeHtml(item.title)}</h2>
+      <p class="hero-meta">${escapeHtml(heroMeta(item))}</p>
+      <div class="chips">${genres}</div>
+      <p class="hero-desc">${escapeHtml(item.description)}</p>
+      <div class="hero-actions">
+        <button class="primary" id="hero-play" type="button">Ver episódios</button>
+      </div>
+    </div>
+    <div class="hero-dots">
+      ${items.map((_, index) => `
+        <button type="button" class="dot${index === state.heroIndex ? ' active' : ''}"
+          data-dot="${index}" aria-label="Destaque ${index + 1}"></button>`).join('')}
+    </div>`;
+
+  $('#hero-play').addEventListener('click', () => openAnime(item));
+
+  els.hero.querySelectorAll('[data-dot]').forEach((dot) => {
+    dot.addEventListener('click', () => {
+      state.heroIndex = Number(dot.dataset.dot);
+      renderHero();
+      startHeroTimer();
+    });
+  });
+}
+
+function startHeroTimer() {
+  stopHeroTimer();
+  if (!state.home?.hero?.length) return;
+  if (els.homeView.classList.contains('hidden')) return;
+
+  state.heroTimer = setInterval(() => {
+    state.heroIndex = (state.heroIndex + 1) % state.home.hero.length;
+    renderHero();
+  }, HERO_INTERVAL);
+}
+
+function stopHeroTimer() {
+  clearInterval(state.heroTimer);
+  state.heroTimer = null;
+}
+
+function renderGenreBar() {
+  const genres = state.home?.genres || [];
+  els.genreBar.innerHTML = '';
+
+  const makeChip = (label, active, onClick) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `genre-chip${active ? ' active' : ''}`;
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
+  };
+
+  els.genreBar.appendChild(makeChip('Todos', !state.genre, () => {
+    state.genre = null;
+    renderGenreBar();
+    renderRows();
+  }));
+
+  for (const genre of genres) {
+    els.genreBar.appendChild(makeChip(genre, state.genre === genre, () => {
+      state.genre = state.genre === genre ? null : genre;
+      renderGenreBar();
+      renderRows();
+    }));
+  }
+}
+
+function renderRows() {
+  els.rows.innerHTML = '';
+
+  for (const section of state.home?.sections || []) {
+    let items = section.id === 'discover'
+      ? shuffle(section.items).slice(0, 20)
+      : section.items;
+
+    if (state.genre) {
+      items = items.filter((item) => item.genres.includes(state.genre));
+    }
+    if (!items.length) continue;
+
+    const row = document.createElement('section');
+    row.className = 'row';
+
+    const head = document.createElement('div');
+    head.className = 'row-head';
+    head.innerHTML = `
+      <h3>${escapeHtml(section.title)}</h3>
+      <div class="row-nav">
+        <button type="button" data-dir="-1" aria-label="Anterior">‹</button>
+        <button type="button" data-dir="1" aria-label="Próximo">›</button>
+      </div>`;
+
+    const track = document.createElement('div');
+    track.className = 'track';
+    for (const item of items) track.appendChild(posterCard(item));
+
+    head.querySelectorAll('[data-dir]').forEach((button) => {
+      button.addEventListener('click', () => {
+        track.scrollBy({ left: Number(button.dataset.dir) * track.clientWidth * 0.8, behavior: 'smooth' });
+      });
+    });
+
+    row.appendChild(head);
+    row.appendChild(track);
+    els.rows.appendChild(row);
+  }
+}
+
+function posterCard(item) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'poster';
+  card.innerHTML = `
+    <div class="poster-img" style="background-image:url('${item.cover}')">
+      <span class="poster-score">${item.score ? (item.score / 10).toFixed(1) : '—'}</span>
+    </div>
+    <span class="poster-title">${escapeHtml(item.title)}</span>
+    <span class="poster-sub">${escapeHtml([item.year, item.episodes ? `${item.episodes} eps` : ''].filter(Boolean).join(' · '))}</span>`;
+  card.addEventListener('click', () => openAnime(item));
+  return card;
+}
+
+/* ---------- browse / releases ---------- */
+
+function openAnime(item) {
+  state.anime = item;
+  state.filter = 'all';
+  state.sort = 'seeders';
+  showView('browse');
+  renderAnimeHead(item);
+  updateToolbar();
+  els.browseQ.value = item.titleRomaji || item.title;
+  searchReleases(els.browseQ.value);
+}
+
+function renderAnimeHead(item) {
+  if (!item) {
+    els.animeHead.classList.add('hidden');
+    els.animeHead.innerHTML = '';
+    return;
+  }
+
+  els.animeHead.classList.remove('hidden');
+  els.animeHead.innerHTML = `
+    <div class="anime-cover" style="background-image:url('${item.cover}')"></div>
+    <div class="anime-info">
+      <h2>${escapeHtml(item.title)}</h2>
+      <p class="muted">${escapeHtml(heroMeta(item))}</p>
+      <div class="chips">
+        ${item.genres.map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
+      </div>
+      <p class="anime-desc">${escapeHtml(item.description)}</p>
+    </div>`;
+}
+
+function updateToolbar() {
+  els.filters.querySelectorAll('[data-filter]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.filter === state.filter);
+  });
+  els.filters.querySelectorAll('[data-sort]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.sort === state.sort);
+  });
+}
+
+async function searchReleases(query) {
+  if (!query) return;
+
+  state.query = query;
+  els.releaseStatus.textContent = 'Buscando releases no nyaa…';
+  els.releases.innerHTML = '';
+
+  try {
+    const params = new URLSearchParams({ q: query, c: state.category });
+    const res = await fetch(`/api/search?${params}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha na busca');
+
+    state.releases = data.results.map((release) => ({
+      ...release,
+      meta: releaseMeta(release.title),
+    }));
+
+    els.releaseStatus.textContent = state.releases.length
+      ? `${state.releases.length} releases encontrados para "${query}"`
+      : 'Nenhum release encontrado. Tente outro título ou outra categoria.';
+    renderReleases();
+  } catch (err) {
+    state.releases = [];
+    els.releaseStatus.textContent = `Erro: ${err.message}`;
+  }
+}
+
+function releaseMeta(title) {
+  const group = /^\s*\[([^\]]{1,48})\]/.exec(title);
+  const resolution = /\b(2160p|1080p|720p|480p)\b/i.exec(title);
+  const batch = /\b(batch|complete|completo|temporada|season)\b/i.test(title)
+    || /\b\d{1,4}\s*[-~]\s*\d{1,4}\b/.test(title);
+
+  return {
+    group: group ? group[1] : '',
+    resolution: resolution ? resolution[1].toLowerCase() : '',
+    batch,
+  };
+}
+
+function renderReleases() {
+  els.releases.innerHTML = '';
+  if (!state.releases.length) return;
+
+  const filtered = state.releases.filter((release) => {
+    if (state.filter === 'batch') return release.meta.batch;
+    if (state.filter === 'ep') return !release.meta.batch;
+    return true;
+  });
+
+  filtered.sort(sorter(state.sort));
+
+  if (!filtered.length) {
+    els.releases.innerHTML = '<p class="status">Nada nesse filtro. Troque para "Todos".</p>';
+    return;
+  }
+
+  const batches = filtered.filter((release) => release.meta.batch);
+  const singles = filtered.filter((release) => !release.meta.batch);
+
+  if (batches.length) {
+    els.releases.appendChild(releaseSection(`Batches e temporadas (${batches.length})`, batches));
+  }
+  if (singles.length) {
+    els.releases.appendChild(releaseSection(`Episódios e filmes (${singles.length})`, singles));
+  }
+}
+
+function sorter(kind) {
+  if (kind === 'size') return (a, b) => sizeBytes(b.size) - sizeBytes(a.size);
+  if (kind === 'date') return (a, b) => String(b.date).localeCompare(String(a.date));
+  return (a, b) => b.seeders - a.seeders;
+}
+
+function releaseSection(title, items) {
+  const section = document.createElement('section');
+  section.className = 'release-section';
+
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  section.appendChild(heading);
+
+  for (const item of items) section.appendChild(releaseRow(item));
+  return section;
+}
+
+function releaseRow(item) {
+  const chips = [];
+  if (item.meta.group) chips.push(`<span class="chip">${escapeHtml(item.meta.group)}</span>`);
+  if (item.meta.resolution) chips.push(`<span class="chip res">${item.meta.resolution}</span>`);
+  if (item.meta.batch) chips.push('<span class="chip batch">batch</span>');
+  chips.push(`<span class="chip dim">${escapeHtml(item.size)}</span>`);
+  chips.push(`<span class="chip dim">${escapeHtml(item.date)}</span>`);
+
+  const row = document.createElement('article');
+  row.className = 'release';
+  row.innerHTML = `
+    <div class="release-main">
+      <h4>${escapeHtml(item.title)}</h4>
+      <div class="chips">${chips.join('')}</div>
+    </div>
+    <div class="release-side">
+      <span class="seed">▲ ${item.seeders}</span>
+      <span class="leech">▼ ${item.leechers}</span>
+      <button class="primary play" type="button">Assistir</button>
+      <a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer noopener">nyaa</a>
+    </div>`;
+
+  row.querySelector('.play').addEventListener('click', () => startPlay(item));
+  return row;
+}
+
+/* ---------- player ---------- */
+
+async function startPlay(item) {
+  stopPolling();
+
+  els.player.classList.remove('hidden');
+  document.body.classList.add('locked');
+  els.playerTitle.textContent = item.title;
+  els.playerMeta.textContent = `${item.size} · ${item.seeders} seeds`;
+  els.playerStatus.textContent = 'Conectando ao torrent…';
+  els.files.innerHTML = '';
+  els.video.removeAttribute('src');
+  els.video.load();
+
+  try {
+    const res = await fetch('/api/open', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ magnet: item.magnet }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao abrir o torrent');
+    pollStatus(data.infoHash);
+  } catch (err) {
+    els.playerStatus.textContent = err.message;
+  }
+}
+
+function pollStatus(hash) {
+  const tick = async () => {
+    try {
+      const res = await fetch(`/api/status/${hash}`);
+      const status = await res.json();
+
+      if (status.state === 'loading') {
+        els.playerStatus.textContent =
+          `Buscando peers… ${Math.round((status.progress || 0) * 100)}% · ${status.peers || 0} peers`;
+        return;
+      }
+      if (status.state === 'error') {
+        stopPolling();
+        els.playerStatus.textContent = `Erro: ${status.error}`;
+        return;
+      }
+      if (status.state === 'ready') {
+        stopPolling();
+        els.playerStatus.textContent = `${status.peers} peers conectados`;
+        showFiles(hash, status.files);
+        return;
+      }
+      els.playerStatus.textContent = 'Aguardando metadados…';
+    } catch (err) {
+      els.playerStatus.textContent = err.message;
+    }
+  };
+
+  tick();
+  state.pollTimer = setInterval(tick, 1500);
+}
+
+function stopPolling() {
+  clearInterval(state.pollTimer);
+  state.pollTimer = null;
+}
+
+function showFiles(hash, files) {
+  const videos = files.filter((file) => VIDEO_EXT.has(file.ext));
+  els.files.innerHTML = '';
+
+  if (!videos.length) {
+    els.playerStatus.textContent = 'Nenhum arquivo de vídeo neste torrent.';
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'file-list';
+
+  for (const file of videos) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.idx = String(file.idx);
+    button.textContent = `${file.name} · ${fmtBytes(file.length)}`;
+    button.addEventListener('click', () => play(hash, file, button));
+    list.appendChild(button);
+  }
+  els.files.appendChild(list);
+
+  const best = videos.slice().sort((a, b) => b.length - a.length)[0];
+  const bestButton = [...list.querySelectorAll('button')]
+    .find((button) => button.dataset.idx === String(best.idx));
+  play(hash, best, bestButton);
+}
+
+function play(hash, file, button) {
+  for (const btn of els.files.querySelectorAll('button')) btn.classList.remove('active');
+  button?.classList.add('active');
+
+  const direct = DIRECT.has(file.ext);
+  const fallback = !direct && !state.canRemux;
+
+  els.video.src = direct || fallback
+    ? `/api/stream/${hash}/${file.idx}`
+    : `/api/remux/${hash}/${file.idx}`;
+
+  els.playerMeta.textContent =
+    `${file.name} · ${fmtBytes(file.length)}` +
+    (direct ? '' : fallback ? ' · direto (sem ffmpeg)' : ' · remux em tempo real');
+
+  if (fallback) {
+    els.playerStatus.textContent =
+      'ffmpeg ausente: mkv só toca se o navegador suportar. winget install Gyan.FFmpeg';
+  }
+
+  els.video.play().catch(() => {});
+}
+
+function closePlayer() {
+  stopPolling();
+  els.video.pause();
+  els.video.removeAttribute('src');
+  els.video.load();
+  els.player.classList.add('hidden');
+  document.body.classList.remove('locked');
+}
+
+/* ---------- eventos ---------- */
+
+els.searchForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const query = els.searchInput.value.trim();
+  if (!query) return;
+
+  state.anime = null;
+  showView('browse');
+  renderAnimeHead(null);
+  els.browseQ.value = query;
+  searchReleases(query);
+});
+
+els.browseForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const query = els.browseQ.value.trim();
+  if (query) searchReleases(query);
+});
+
+els.browseCat.addEventListener('change', () => {
+  state.category = els.browseCat.value;
+  if (state.query) searchReleases(state.query);
+});
+
+els.filters.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+
+  if (button.dataset.filter) {
+    state.filter = button.dataset.filter;
+    updateToolbar();
+    renderReleases();
+  }
+  if (button.dataset.sort) {
+    state.sort = button.dataset.sort;
+    updateToolbar();
+    renderReleases();
+  }
+});
+
+els.backBtn.addEventListener('click', () => {
+  state.anime = null;
+  showView('home');
+});
+
+els.logo.addEventListener('click', loadHome);
+els.homeBtn.addEventListener('click', loadHome);
+els.closePlayer.addEventListener('click', closePlayer);
+
+els.player.addEventListener('click', (event) => {
+  if (event.target === els.player) closePlayer();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !els.player.classList.contains('hidden')) closePlayer();
+});
+
+els.video.addEventListener('error', () => {
+  if (!els.video.getAttribute('src')) return;
+  els.playerStatus.textContent =
+    'Formato não suportado pelo navegador. Instale o ffmpeg e recarregue a página.';
+});
+
+fetch('/api/health')
+  .then((res) => res.json())
+  .then((data) => { state.canRemux = Boolean(data.ffmpeg); })
+  .catch(() => { state.canRemux = false; });
+
+loadHome();
