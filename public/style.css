@@ -464,6 +464,7 @@ main {
 }
 
 .chip.res { color: #9fb4ff; }
+.chip.ep { color: var(--text); border-color: #3a3f52; }
 .chip.batch { color: var(--accent-2); border-color: #1f4a41; }
 .chip.dim { color: #6f7a90; }
 

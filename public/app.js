@@ -39,7 +39,7 @@ const state = {
   query: '',
   category: '1_2',
   filter: 'all',
-  sort: 'seeders',
+  sort: 'episode',
   genre: null,
   heroIndex: 0,
   heroTimer: null,
@@ -292,7 +292,7 @@ function posterCard(item) {
 function openAnime(item) {
   state.anime = item;
   state.filter = 'all';
-  state.sort = 'seeders';
+  state.sort = 'episode';
   showView('browse');
   renderAnimeHead(item);
   updateToolbar();
@@ -357,17 +357,147 @@ async function searchReleases(query) {
   }
 }
 
+/* O título do nyaa segue padrões como:
+   [Fansub] Nome do anime S2 - 12v2 [1080p][HEVC].mkv
+   [Fansub] Nome do anime (01-12) [1080p].mkv
+   A partir dele extraímos temporada, episódio e intervalo. */
+
+function cleanReleaseTitle(title) {
+  return String(title)
+    .replace(/^\s*\[[^\]]{1,48}\]\s*/, '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\((?:[^)]*?(?:2160p|1080p|720p|480p|hevc|av1|x26[45]|aac|flac|multi|dual)[^)]*?)\)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseSeason(text) {
+  const patterns = [
+    /\bS(\d{1,2})(?!\d)/,
+    /\bSeason\s*(\d{1,2})\b/i,
+    /\b(\d{1,2})(?:st|nd|rd|th)\s+Season\b/i,
+    /\bTemporada\s*(\d{1,2})\b/i,
+    /\b(\d{1,2})\s*ª\s*Temporada\b/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (value > 0 && value < 100) return value;
+  }
+
+  return null;
+}
+
+function parseEpisode(text) {
+  let match = /\bS\d{1,2}E(\d{1,4}(?:\.\d+)?)\b/i.exec(text);
+  if (match) return Number(match[1]);
+
+  match = /\s-\s*(\d{1,4}(?:\.\d+)?)\s*(?:v\d+)?(?:\b|$)/i.exec(text);
+  if (match) return Number(match[1]);
+
+  match = /(?:^|[^A-Za-z])E(\d{1,4}(?:\.\d+)?)\b/.exec(text);
+  if (match) return Number(match[1]);
+
+  match = /\b(?:ep|episode|epis[oó]dio)\s*\.?\s*(\d{1,4}(?:\.\d+)?)\b/i.exec(text);
+  if (match) return Number(match[1]);
+
+  // Alguns grupos omitem o hífen: "Nome do anime 12 [1080p]".
+  match = /\b(\d{1,4}(?:\.\d+)?)\s*(?:v\d+)?\s*$/.exec(text);
+  if (match) {
+    const value = Number(match[1]);
+    const before = text.slice(0, match.index);
+    const isYear = value >= 1900 && value <= 2100;
+    const isPart = /\b(?:season|s|part|temporada|vol(?:ume)?)\s*$/i.test(before);
+    if (value >= 1 && !isYear && !isPart) return value;
+  }
+
+  return null;
+}
+
+function parseRange(text) {
+  const match = /\b(\d{1,4})\s*[-~–]\s*(\d{1,4})\b/.exec(text);
+  if (!match) return null;
+
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  if (start < 1 || end <= start || end > 1900) return null;
+
+  // "Part 2 - 07" é episódio 7 da parte 2, não o intervalo 2–7.
+  const before = text.slice(0, match.index);
+  if (/\b(?:part|season|s|vol(?:ume)?|temporada)\s*$/i.test(before)) return null;
+
+  return [start, end];
+}
+
 function releaseMeta(title) {
   const group = /^\s*\[([^\]]{1,48})\]/.exec(title);
   const resolution = /\b(2160p|1080p|720p|480p)\b/i.exec(title);
-  const batch = /\b(batch|complete|completo|temporada|season)\b/i.test(title)
-    || /\b\d{1,4}\s*[-~]\s*\d{1,4}\b/.test(title);
+  const clean = cleanReleaseTitle(title);
+
+  const season = parseSeason(clean);
+  const range = parseRange(clean);
+  const episode = range ? null : parseEpisode(clean);
+  const batchWord = /\b(batch|complete|completo|completa|cole[cç][aã]o|collection)\b/i.test(clean);
+  const batch = Boolean(range || batchWord || (episode === null && season !== null));
 
   return {
     group: group ? group[1] : '',
     resolution: resolution ? resolution[1].toLowerCase() : '',
+    season,
+    episode,
+    range,
     batch,
   };
+}
+
+function formatEpisode(meta) {
+  if (meta.range) {
+    const pad = (value) => String(value).padStart(2, '0');
+    return `${pad(meta.range[0])}–${pad(meta.range[1])}`;
+  }
+  return meta.episode === null ? '' : `EP ${meta.episode}`;
+}
+
+function groupReleases(items) {
+  const groups = new Map();
+
+  for (const item of items) {
+    const { season, episode, batch } = item.meta;
+    let key;
+    let label;
+
+    if (season !== null) {
+      key = `season:${season}`;
+      label = `Temporada ${season}`;
+    } else if (!batch && episode !== null) {
+      key = 'episodes';
+      label = 'Episódios';
+    } else if (batch) {
+      key = 'batch';
+      label = 'Batches e temporadas';
+    } else {
+      key = 'other';
+      label = 'Filmes e especiais';
+    }
+
+    const group = groups.get(key) || { key, label, season, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+
+  const rank = (group) => {
+    if (group.key.startsWith('season:')) return 0;
+    if (group.key === 'episodes') return 1;
+    if (group.key === 'batch') return 2;
+    return 3;
+  };
+
+  return [...groups.values()].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    return (a.season ?? 0) - (b.season ?? 0);
+  });
 }
 
 function renderReleases() {
@@ -380,25 +510,32 @@ function renderReleases() {
     return true;
   });
 
-  filtered.sort(sorter(state.sort));
-
   if (!filtered.length) {
     els.releases.innerHTML = '<p class="status">Nada nesse filtro. Troque para "Todos".</p>';
     return;
   }
 
-  const batches = filtered.filter((release) => release.meta.batch);
-  const singles = filtered.filter((release) => !release.meta.batch);
-
-  if (batches.length) {
-    els.releases.appendChild(releaseSection(`Batches e temporadas (${batches.length})`, batches));
-  }
-  if (singles.length) {
-    els.releases.appendChild(releaseSection(`Episódios e filmes (${singles.length})`, singles));
+  for (const group of groupReleases(filtered)) {
+    group.items.sort(sorter(state.sort));
+    els.releases.appendChild(releaseSection(`${group.label} (${group.items.length})`, group.items));
   }
 }
 
 function sorter(kind) {
+  if (kind === 'episode') {
+    return (a, b) => {
+      const aEp = a.meta.episode !== null && !a.meta.range;
+      const bEp = b.meta.episode !== null && !b.meta.range;
+      if (aEp !== bEp) return aEp ? -1 : 1;
+
+      if (aEp) return a.meta.episode - b.meta.episode || b.seeders - a.seeders;
+
+      const aStart = a.meta.range ? a.meta.range[0] : Number.POSITIVE_INFINITY;
+      const bStart = b.meta.range ? b.meta.range[0] : Number.POSITIVE_INFINITY;
+      return aStart - bStart || b.seeders - a.seeders;
+    };
+  }
+
   if (kind === 'size') return (a, b) => sizeBytes(b.size) - sizeBytes(a.size);
   if (kind === 'date') return (a, b) => String(b.date).localeCompare(String(a.date));
   return (a, b) => b.seeders - a.seeders;
@@ -420,6 +557,8 @@ function releaseRow(item) {
   const chips = [];
   if (item.meta.group) chips.push(`<span class="chip">${escapeHtml(item.meta.group)}</span>`);
   if (item.meta.resolution) chips.push(`<span class="chip res">${item.meta.resolution}</span>`);
+  const episode = formatEpisode(item.meta);
+  if (episode) chips.push(`<span class="chip ep">${escapeHtml(episode)}</span>`);
   if (item.meta.batch) chips.push('<span class="chip batch">batch</span>');
   chips.push(`<span class="chip dim">${escapeHtml(item.size)}</span>`);
   chips.push(`<span class="chip dim">${escapeHtml(item.date)}</span>`);

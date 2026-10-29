@@ -50,8 +50,12 @@ winget install Gyan.FFmpeg
 
 - Cabeçalho com capa, nota, ano, episódios, gêneros e sinopse.
 - Busca automática no nyaa usando o título romaji (editável).
-- Releases separados em **Batches e temporadas** e **Episódios e filmes**.
-- Ordenação por seeds, tamanho ou data; filtro por tipo.
+- Releases agrupados por **temporada** e separados em **Episódios**, **Batches** e
+  **Filmes e especiais** quando o título não indica temporada.
+- Episódios em **ordem crescente** dentro de cada temporada, com chip `EP 12`
+  (ou `01–12` para packs); a ordenação **Episódio** é o padrão.
+- Ainda dá para ordenar por seeds, tamanho ou data, e filtrar só episódios ou só
+  batches.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
 - Botão **Assistir** abre o player modal e inicia o streaming.
 
