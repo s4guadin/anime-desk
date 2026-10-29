@@ -20,6 +20,9 @@ const els = {
   playerMeta: $('#player-meta'),
   playerStatus: $('#player-status'),
   video: $('#video'),
+  buffer: $('#buffer'),
+  bufferFill: $('#buffer-fill'),
+  bufferLabel: $('#buffer-label'),
   files: $('#files'),
   closePlayer: $('#close-player'),
   searchForm: $('#search-form'),
@@ -44,6 +47,9 @@ const state = {
   heroIndex: 0,
   heroTimer: null,
   pollTimer: null,
+  remuxTimer: null,
+  progressTimer: null,
+  currentPlay: null,
   canRemux: false,
 };
 
@@ -585,6 +591,10 @@ function releaseRow(item) {
 
 async function startPlay(item) {
   stopPolling();
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
+  state.currentPlay = null;
 
   els.player.classList.remove('hidden');
   document.body.classList.add('locked');
@@ -678,27 +688,161 @@ function play(hash, file, button) {
   for (const btn of els.files.querySelectorAll('button')) btn.classList.remove('active');
   button?.classList.add('active');
 
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
+  els.video.removeAttribute('src');
+  els.video.load();
+  state.currentPlay = { hash, file };
+
   const direct = DIRECT.has(file.ext);
   const fallback = !direct && !state.canRemux;
 
-  els.video.src = direct || fallback
-    ? `/api/stream/${hash}/${file.idx}`
-    : `/api/remux/${hash}/${file.idx}`;
+  if (!direct && !fallback) {
+    prepareRemux(hash, file);
+    return;
+  }
 
+  els.video.src = `/api/stream/${hash}/${file.idx}`;
   els.playerMeta.textContent =
     `${file.name} · ${fmtBytes(file.length)}` +
-    (direct ? '' : fallback ? ' · direto (sem ffmpeg)' : ' · remux em tempo real');
+    (direct ? '' : ' · direto (sem ffmpeg)');
 
   if (fallback) {
     els.playerStatus.textContent =
       'ffmpeg ausente: mkv só toca se o navegador suportar. winget install Gyan.FFmpeg';
   }
 
+  setBuffer(0, 'Conectando aos peers…');
+  watchProgress(hash, file);
   els.video.play().catch(() => {});
+}
+
+/* ---------- preparo e buffer ---------- */
+
+function setBuffer(percent, label) {
+  els.buffer.classList.remove('hidden');
+  els.bufferFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  els.bufferLabel.textContent = label;
+}
+
+function hideBuffer() {
+  els.buffer.classList.add('hidden');
+  els.bufferFill.style.width = '0%';
+}
+
+function fmtEta(seconds) {
+  const total = Math.max(1, Math.round(seconds));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  return `${minutes}min ${total % 60}s`;
+}
+
+async function prepareRemux(hash, file) {
+  els.playerMeta.textContent = `${file.name} · ${fmtBytes(file.length)} · preparando mp4`;
+  setBuffer(0, 'Preparando o vídeo (só na primeira vez)…');
+
+  try {
+    const res = await fetch(`/api/remux/${hash}/${file.idx}/prepare`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao preparar o vídeo');
+
+    if (data.state === 'done') {
+      playCached(hash, file);
+      return;
+    }
+    pollRemux(hash, file);
+  } catch (err) {
+    stopRemuxPoll();
+    setBuffer(0, `Não foi possível preparar: ${err.message}`);
+  }
+}
+
+function pollRemux(hash, file) {
+  stopRemuxPoll();
+
+  const tick = async () => {
+    if (!state.currentPlay || state.currentPlay.file.idx !== file.idx) return;
+
+    try {
+      const res = await fetch(`/api/remux-status/${hash}/${file.idx}`);
+      const data = await res.json();
+
+      if (data.state === 'done') {
+        stopRemuxPoll();
+        playCached(hash, file);
+        return;
+      }
+      if (data.state === 'error') {
+        stopRemuxPoll();
+        setBuffer(0, `Erro ao converter: ${data.error}`);
+        return;
+      }
+      if (data.state === 'queued') {
+        setBuffer(0, 'Na fila para converter…');
+        return;
+      }
+
+      const percent = data.percent || 0;
+      const eta = data.etaSeconds ? ` · ~${fmtEta(data.etaSeconds)}` : '';
+      setBuffer(percent, `Convertendo para mp4… ${Math.round(percent)}%${eta}`);
+    } catch (err) {
+      stopRemuxPoll();
+      setBuffer(0, `Erro ao consultar o preparo: ${err.message}`);
+    }
+  };
+
+  tick();
+  state.remuxTimer = setInterval(tick, 1200);
+}
+
+function stopRemuxPoll() {
+  clearInterval(state.remuxTimer);
+  state.remuxTimer = null;
+}
+
+function playCached(hash, file) {
+  els.video.src = `/api/remux/${hash}/${file.idx}`;
+  els.playerMeta.textContent = `${file.name} · ${fmtBytes(file.length)} · mp4 em cache`;
+  setBuffer(0, 'Abrindo vídeo…');
+  els.video.play().catch(() => {});
+}
+
+function watchProgress(hash, file) {
+  stopProgressPoll();
+
+  const tick = async () => {
+    if (!state.currentPlay || state.currentPlay.file.idx !== file.idx) return;
+
+    try {
+      const res = await fetch(`/api/status/${hash}`);
+      const data = await res.json();
+      const current = data.files?.find((entry) => entry.idx === file.idx);
+      if (!current) return;
+
+      const percent = Math.round((current.progress || 0) * 100);
+      const downloaded = Math.min(file.length, (current.progress || 0) * file.length);
+      setBuffer(percent, `Baixando… ${percent}% · ${fmtBytes(downloaded)} de ${fmtBytes(file.length)}`);
+    } catch {
+      /* o próximo tick tenta de novo */
+    }
+  };
+
+  tick();
+  state.progressTimer = setInterval(tick, 1200);
+}
+
+function stopProgressPoll() {
+  clearInterval(state.progressTimer);
+  state.progressTimer = null;
 }
 
 function closePlayer() {
   stopPolling();
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
+  state.currentPlay = null;
   els.video.pause();
   els.video.removeAttribute('src');
   els.video.load();
@@ -764,8 +908,24 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !els.player.classList.contains('hidden')) closePlayer();
 });
 
+els.video.addEventListener('playing', () => {
+  hideBuffer();
+  stopProgressPoll();
+});
+
+els.video.addEventListener('waiting', () => {
+  if (!state.currentPlay || !els.video.getAttribute('src')) return;
+  setBuffer(0, 'Carregando mais…');
+  if (els.video.currentSrc.includes('/api/stream/')) {
+    watchProgress(state.currentPlay.hash, state.currentPlay.file);
+  }
+});
+
 els.video.addEventListener('error', () => {
   if (!els.video.getAttribute('src')) return;
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
   els.playerStatus.textContent =
     'Formato não suportado pelo navegador. Instale o ffmpeg e recarregue a página.';
 });

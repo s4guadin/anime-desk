@@ -12,7 +12,7 @@ O vídeo é servido por WebTorrent direto no navegador.
 - Kitsu API como fonte reserva do catálogo quando o AniList limita por IP (429)
 - Cheerio (parse da listagem do nyaa)
 - WebTorrent (cliente BitTorrent com streaming)
-- ffmpeg (remux de mkv/avi para mp4 fragmentado)
+- ffmpeg (remux de mkv/avi para mp4 com cache em disco)
 
 ## Instalação
 
@@ -29,10 +29,14 @@ Variáveis de ambiente:
 |---------------|-------------------|------------------------------|
 | `PORT`        | `3000`            | Porta HTTP                   |
 | `NYAA_BASE`   | `https://nyaa.si` | Espelho/proxy do nyaa        |
-| `FFMPEG_PATH` | `ffmpeg`          | Caminho do binário ffmpeg    |
+| `FFMPEG_PATH` | automático        | Caminho do binário ffmpeg    |
 | `CATALOG_PROVIDER` | automático   | Força `anilist` ou `kitsu`   |
+| `REMUX_MAX_FILES` | `8`           | Máximo de mp4 no cache       |
+| `REMUX_MAX_BYTES` | `2147483648`  | Tamanho máximo do cache (2 GB) |
 
-ffmpeg no Windows:
+O servidor procura o ffmpeg nesta ordem: `FFMPEG_PATH`, o binário do pacote
+`ffmpeg-static` (instalado pelo `npm install`), a instalação do winget e, por
+fim, `ffmpeg` no `PATH`. No Windows, sem o pacote:
 
 ```powershell
 winget install Gyan.FFmpeg
@@ -58,6 +62,20 @@ winget install Gyan.FFmpeg
   batches.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
 - Botão **Assistir** abre o player modal e inicia o streaming.
+- Enquanto o vídeo baixa, uma barra mostra o progresso do arquivo; mkv/avi
+  mostram o progresso da conversão para mp4 com ETA.
+
+## Streaming e cache
+
+- `mp4`/`webm` vão direto pelo `/api/stream` (com `Range` e seeking).
+- `mkv`/`avi` passam pelo ffmpeg na **primeira reprodução**: o vídeo é copiado
+  sem reencode (`-c:v copy`, áudio AAC) para `data/remux/<hash>-<idx>.mp4`.
+  O player mostra a porcentagem e o ETA; ao terminar, o arquivo é servido com
+  `Range` como qualquer mp4.
+- As próximas reproduções do mesmo arquivo abrem na hora, inclusive depois de
+  reiniciar o servidor (o cache fica em disco).
+- O cache é podado automaticamente pelos limites `REMUX_MAX_FILES` e
+  `REMUX_MAX_BYTES`.
 
 ## Rotas da API
 
@@ -69,7 +87,9 @@ winget install Gyan.FFmpeg
 | `POST /api/open` | recebe `{ magnet }`, adiciona no WebTorrent, devolve `infoHash` |
 | `GET /api/status/:hash` | progresso, peers e lista de arquivos |
 | `GET /api/stream/:hash/:idx` | arquivo com suporte a `Range` (mp4/webm) |
-| `GET /api/remux/:hash/:idx` | mp4 fragmentado em tempo real para mkv/avi |
+| `POST /api/remux/:hash/:idx/prepare` | enfileira o remux para mp4 (cache) |
+| `GET /api/remux-status/:hash/:idx` | estado, porcentagem e ETA do remux |
+| `GET /api/remux/:hash/:idx` | mp4 já convertido, com `Range` |
 | `GET /api/health` | status + flag `ffmpeg` |
 
 ## Estrutura
@@ -83,6 +103,8 @@ anime-desk/
 │  ├─ anilist.js      # metadados, capas e home pelo AniList
 │  ├─ kitsu.js        # fonte reserva do catálogo
 │  ├─ nyaa.js         # scraping + normalização + cache
+│  ├─ ffmpeg.js       # descobre o binário do ffmpeg
+│  ├─ remux.js        # fila de conversão + cache em data/remux
 │  └─ torrents.js     # registry WebTorrent, status, GC de 45min
 └─ public/
    ├─ index.html      # home, browse e modal do player
@@ -100,12 +122,15 @@ runtime Node.
 
 1. Acesse `render.com` → **New** → **Blueprint**.
 2. Conecte o repositório `anime-desk`.
-3. O `render.yaml` já define build, start e health check.
+3. O `render.yaml` já define build, start e health check. O build roda o
+   `install.js` do `ffmpeg-static` para garantir o binário do ffmpeg.
 4. Render injeta `PORT` automaticamente; o app lê de `process.env.PORT`.
 
 Limitações do free: a instância hiberna após inatividade e o IP é de datacenter —
 o nyaa pode responder 403 por Cloudflare. Se acontecer, use `NYAA_BASE` com um
-espelho.
+espelho. O disco é efêmero (o cache de remux some a cada deploy/spin-down) e a
+CPU é limitada, então converter um episódio grande pode demorar; o player mostra
+o progresso e o restante do site continua funcionando.
 
 O IP compartilhado do Render também costuma tomar **HTTP 429 do AniList**. O app
 já contorna isso: tenta o AniList com retry, cai para o Kitsu e, se os dois

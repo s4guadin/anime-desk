@@ -4,11 +4,13 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { search } from './src/nyaa.js';
 import { home as animeHome, animeById } from './src/catalog.js';
+import { ffmpegPath } from './src/ffmpeg.js';
+import * as remux from './src/remux.js';
 import * as torrents from './src/torrents.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const FFMPEG = ffmpegPath();
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -148,56 +150,45 @@ app.get('/api/stream/:hash/:idx', (req, res) => {
 });
 
 /**
- * Remux em tempo real para mp4 fragmentado (mkv/avi no browser).
- * O ffmpeg lê do próprio endpoint /api/stream, que já suporta Range.
+ * Remux com cache em disco: a primeira reprodução de um mkv/avi gera um mp4
+ * (ffmpeg -c:v copy) em data/remux; as próximas abrem na hora, com Range.
  */
-app.get('/api/remux/:hash/:idx', (req, res) => {
-  const entry = torrents.get(req.params.hash);
+app.post('/api/remux/:hash/:idx/prepare', (req, res) => {
+  const { hash } = req.params;
+  const idx = Number(req.params.idx);
+  const entry = torrents.get(hash);
+
   if (!entry || !entry.ready) {
     return res.status(425).json({ error: 'torrent ainda não está pronto' });
   }
-  if (!entry.torrent.files[Number(req.params.idx)]) {
+  if (!entry.torrent.files[idx]) {
     return res.status(404).json({ error: 'arquivo não encontrado' });
   }
+  if (!ffmpegOk) {
+    return res.status(503).json({ error: 'ffmpeg não encontrado no servidor' });
+  }
 
-  const src = `http://127.0.0.1:${PORT}/api/stream/${req.params.hash}/${req.params.idx}`;
-  const args = [
-    '-v', 'error',
-    '-i', src,
-    '-map', '0:v:0',
-    '-map', '0:a:0?',
-    '-c:v', 'copy',
-    '-c:a', 'aac',
-    '-b:a', '192k',
-    '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
-    '-f', 'mp4',
-    'pipe:1',
-  ];
+  const source = `http://127.0.0.1:${PORT}/api/stream/${hash}/${idx}`;
+  res.status(202).json(remux.ensure(hash, idx, source));
+});
 
-  const ff = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  res.setHeader('Content-Type', 'video/mp4');
-  res.setHeader('Cache-Control', 'no-store');
+app.get('/api/remux-status/:hash/:idx', (req, res) => {
+  res.json(remux.status(req.params.hash, Number(req.params.idx)));
+});
 
-  let stderr = '';
-  ff.stderr.on('data', (chunk) => {
-    if (stderr.length < 4000) stderr += chunk.toString();
-  });
+app.get('/api/remux/:hash/:idx', (req, res) => {
+  const hash = req.params.hash;
+  const idx = Number(req.params.idx);
+  const file = remux.pathFor(hash, idx);
+  if (!file) return res.status(400).json({ error: 'parâmetros inválidos' });
 
-  ff.stdout.pipe(res);
+  const state = remux.status(hash, idx);
+  if (state.state !== 'done') {
+    return res.status(425).json({ error: 'vídeo ainda não foi preparado', ...state });
+  }
 
-  ff.on('error', (err) => {
-    console.error('[ffmpeg] falha ao iniciar:', err.message);
-    if (!res.headersSent) res.status(500).json({ error: 'ffmpeg não encontrado' });
-    else res.destroy();
-  });
-
-  ff.on('close', (code) => {
-    if (code !== 0) console.error('[ffmpeg] saiu com', code, stderr.slice(0, 500));
-    res.end();
-  });
-
-  req.on('close', () => {
-    if (!ff.killed) ff.kill('SIGKILL');
+  res.sendFile(file, {
+    headers: { 'Cache-Control': 'public, max-age=86400' },
   });
 });
 

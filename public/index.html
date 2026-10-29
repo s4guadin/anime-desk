@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="/style.css?v=3" />
+  <link rel="stylesheet" href="/style.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -67,12 +67,16 @@
       </div>
       <div class="video-wrap">
         <video id="video" controls playsinline preload="metadata"></video>
+        <div id="buffer" class="buffer hidden">
+          <div class="buffer-bar"><span id="buffer-fill"></span></div>
+          <p id="buffer-label" class="buffer-label">Carregando…</p>
+        </div>
       </div>
       <div id="files" class="files"></div>
       <p id="player-status" class="muted"></p>
     </div>
   </div>
 
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

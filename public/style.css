@@ -523,10 +523,50 @@ main {
 #close-player:hover { border-color: #ff7a7a; color: #ff7a7a; }
 
 .video-wrap {
+  position: relative;
   background: #000;
   border-radius: 12px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
+}
+
+.buffer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(4, 5, 9, 0.72);
+  pointer-events: none;
+  text-align: center;
+}
+
+.buffer-bar {
+  width: min(420px, 82%);
+  height: 6px;
+  border-radius: 999px;
+  background: #232838;
+  overflow: hidden;
+}
+
+.buffer-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.35s ease;
+}
+
+.buffer-label {
+  margin: 0;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 video {
