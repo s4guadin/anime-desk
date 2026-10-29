@@ -146,6 +146,11 @@ app.get('/api/stream/:hash/:idx', (req, res) => {
   const stream = file.createReadStream({ start, end });
   stream.on('error', () => res.destroy());
   req.on('close', () => stream.destroy());
+  // Enquanto o vídeo está aberto, o torrent não pode ser coletado por inatividade.
+  const keepAlive = setInterval(() => {
+    entry.lastAccess = Date.now();
+  }, 60_000);
+  res.on('close', () => clearInterval(keepAlive));
   stream.pipe(res);
 });
 
