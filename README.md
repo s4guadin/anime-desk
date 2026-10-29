@@ -121,16 +121,26 @@ docker run -p 3000:3000 anime-desk
 
 O Dockerfile instala o ffmpeg, então mkv/avi toca sem configuração extra.
 
-### URL pública temporária (túnel)
+### Cloudflare Tunnel (sem domínio)
 
-Com o servidor local rodando:
+Com o `cloudflared` instalado (`winget install --id Cloudflare.cloudflared -e`),
+o script abaixo sobe o servidor se necessário e abre o túnel:
 
 ```powershell
-cloudflared tunnel --url http://localhost:3000
+powershell -ExecutionPolicy Bypass -File deploy\cloudflare-tunnel.ps1
 ```
 
-Sai uma URL `https://...trycloudflare.com` que funciona no celular ou para
-mostrar o site. Enquanto o PC estiver ligado.
+A URL `https://....trycloudflare.com` aparece no terminal e muda a cada execução.
+Mantenha a janela aberta; o site fica no ar enquanto o PC estiver ligado.
+
+Quick tunnels são para teste/demonstração: não têm garantia de uptime e a URL é
+temporária. Para um endereço fixo é preciso um domínio na Cloudflare e um túnel
+nomeado (`cloudflared tunnel create anime-desk` + `cloudflared tunnel route dns`),
+rodando como serviço do Windows.
+
+Também é possível apontar o domínio para o Render pela Cloudflare, mas o vídeo
+deve ficar em DNS-only (nuvem cinza), porque o proxy gratuito não deve ser usado
+para servir mídia.
 
 ## Notas técnicas
 
