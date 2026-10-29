@@ -82,6 +82,43 @@ anime-desk/
    └─ style.css
 ```
 
+## Deploy
+
+GitHub Pages **não roda** este projeto: ele é um servidor Node com WebTorrent e
+ffmpeg, não um site estático. Pages só entrega HTML/CSS/JS. Use um host com
+runtime Node.
+
+### Render (plano free)
+
+1. Acesse `render.com` → **New** → **Blueprint**.
+2. Conecte o repositório `anime-desk`.
+3. O `render.yaml` já define build, start e health check.
+4. Render injeta `PORT` automaticamente; o app lê de `process.env.PORT`.
+
+Limitações do free: a instância hiberna após inatividade e o IP é de datacenter —
+o nyaa pode responder 403 por Cloudflare. Se acontecer, use `NYAA_BASE` com um
+espelho.
+
+### Docker / VPS
+
+```bash
+docker build -t anime-desk .
+docker run -p 3000:3000 anime-desk
+```
+
+O Dockerfile instala o ffmpeg, então mkv/avi toca sem configuração extra.
+
+### URL pública temporária (túnel)
+
+Com o servidor local rodando:
+
+```powershell
+cloudflared tunnel --url http://localhost:3000
+```
+
+Sai uma URL `https://...trycloudflare.com` que funciona no celular ou para
+mostrar o site. Enquanto o PC estiver ligado.
+
 ## Notas técnicas
 
 - O AniList responde em inglês; os títulos priorizam o romaji, que é o que os
