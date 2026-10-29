@@ -9,6 +9,7 @@ O vídeo é servido por WebTorrent direto no navegador.
 - Node.js 20+ (ESM)
 - Express
 - AniList GraphQL (capas, banners, notas, gêneros, sinopses)
+- Kitsu API como fonte reserva do catálogo quando o AniList limita por IP (429)
 - Cheerio (parse da listagem do nyaa)
 - WebTorrent (cliente BitTorrent com streaming)
 - ffmpeg (remux de mkv/avi para mp4 fragmentado)
@@ -29,6 +30,7 @@ Variáveis de ambiente:
 | `PORT`        | `3000`            | Porta HTTP                   |
 | `NYAA_BASE`   | `https://nyaa.si` | Espelho/proxy do nyaa        |
 | `FFMPEG_PATH` | `ffmpeg`          | Caminho do binário ffmpeg    |
+| `CATALOG_PROVIDER` | automático   | Força `anilist` ou `kitsu`   |
 
 ffmpeg no Windows:
 
@@ -57,7 +59,7 @@ winget install Gyan.FFmpeg
 
 | Rota | Função |
 |---|---|
-| `GET /api/home` | hero, fileiras, gêneros (cache de 20 min) |
+| `GET /api/home` | hero, fileiras, gêneros (cache de 60 min) |
 | `GET /api/anime/:id` | metadados de um anime no AniList |
 | `GET /api/search?q=&c=1_2&page=1` | busca no nyaa, devolve magnet, seeds, tamanho |
 | `POST /api/open` | recebe `{ magnet }`, adiciona no WebTorrent, devolve `infoHash` |
@@ -73,7 +75,9 @@ anime-desk/
 ├─ package.json
 ├─ server.js          # rotas HTTP, Range, remux
 ├─ src/
-│  ├─ anilist.js      # metadados, capas, home e pool de descoberta
+│  ├─ catalog.js      # escolhe AniList ou Kitsu e guarda o último catálogo bom
+│  ├─ anilist.js      # metadados, capas e home pelo AniList
+│  ├─ kitsu.js        # fonte reserva do catálogo
 │  ├─ nyaa.js         # scraping + normalização + cache
 │  └─ torrents.js     # registry WebTorrent, status, GC de 45min
 └─ public/
@@ -99,6 +103,11 @@ Limitações do free: a instância hiberna após inatividade e o IP é de datace
 o nyaa pode responder 403 por Cloudflare. Se acontecer, use `NYAA_BASE` com um
 espelho.
 
+O IP compartilhado do Render também costuma tomar **HTTP 429 do AniList**. O app
+já contorna isso: tenta o AniList com retry, cai para o Kitsu e, se os dois
+falharem, serve o último catálogo salvo em `data/home-cache.json`. A resposta de
+`/api/home` traz `source` (`anilist`, `kitsu` ou `cache`) para conferir.
+
 ### Docker / VPS
 
 ```bash
@@ -123,6 +132,8 @@ mostrar o site. Enquanto o PC estiver ligado.
 
 - O AniList responde em inglês; os títulos priorizam o romaji, que é o que os
   fansubs usam nos nomes dos torrents.
+- Catálogo: AniList → Kitsu → cache em disco. Se `/api/home` mostrar 429, o
+  fallback já assume; use `CATALOG_PROVIDER=kitsu` para testar a fonte reserva.
 - Se o nyaa bloquear seu IP (Cloudflare/403), aponte `NYAA_BASE` para um espelho.
 - Torrents com poucos seeders demoram para iniciar; o buffer cresce com os peers.
 - HEVC em mp4 só toca em navegadores com suporte. O remux copia o vídeo sem

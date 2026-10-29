@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { search } from './src/nyaa.js';
-import { home as animeHome, animeById } from './src/anilist.js';
+import { home as animeHome, animeById } from './src/catalog.js';
 import * as torrents from './src/torrents.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

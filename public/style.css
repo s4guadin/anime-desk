@@ -390,6 +390,13 @@ main {
 
 .status { color: var(--muted); font-size: 13px; margin: 12px 0; }
 
+.status button {
+  margin-left: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text);
+}
+
 /* ---------- releases ---------- */
 
 .releases { display: flex; flex-direction: column; gap: 22px; }

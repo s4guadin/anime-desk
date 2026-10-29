@@ -1,8 +1,9 @@
 const ENDPOINT = 'https://graphql.anilist.co';
-const HOME_TTL = 20 * 60 * 1000;
-const POOL_TTL = 6 * 60 * 60 * 1000;
+const HOME_TTL = 60 * 60 * 1000;
+const ANIME_TTL = 6 * 60 * 60 * 1000;
 
 const cache = new Map();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const FIELDS = `
   id
@@ -36,17 +37,48 @@ const BY_ID_QUERY = `
 `;
 
 async function gql(query, variables = {}) {
-  const res = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(20_000),
-  });
+  let lastError;
 
-  if (!res.ok) throw new Error(`AniList respondeu HTTP ${res.status}`);
-  const json = await res.json();
-  if (json.errors?.length) throw new Error(json.errors[0].message);
-  return json.data;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let res;
+    try {
+      res = await fetch(ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'anime-desk/1.0',
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (err) {
+      lastError = err;
+      if (attempt === 2) throw err;
+      await sleep(800);
+      continue;
+    }
+
+    if (res.status === 429 || res.status >= 500) {
+      lastError = new Error(`AniList respondeu HTTP ${res.status}`);
+      if (attempt === 2) throw lastError;
+
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const wait = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 4000)
+        : 1500;
+      await sleep(wait);
+      continue;
+    }
+
+    if (!res.ok) throw new Error(`AniList respondeu HTTP ${res.status}`);
+
+    const json = await res.json();
+    if (json.errors?.length) throw new Error(json.errors[0].message);
+    return json.data;
+  }
+
+  throw lastError;
 }
 
 function cleanText(value) {
@@ -128,35 +160,24 @@ async function list({ page = 1, perPage = 20, sort = ['POPULARITY_DESC'], season
   return (data.Page?.media || []).filter(Boolean).map(normalize);
 }
 
-async function discoverPool() {
-  const hit = cache.get('pool');
-  if (hit && Date.now() - hit.at < POOL_TTL) return hit.value;
-
-  const pages = await Promise.all(
-    [1, 2, 3].map((page) => list({ sort: ['POPULARITY_DESC'], perPage: 50, page }))
-  );
-  const pool = unique(pages.flat());
-  cache.set('pool', { at: Date.now(), value: pool });
-  return pool;
-}
-
-/** Catálogo da home: hero + fileiras + gêneros. */
+/** Catálogo da home: hero + fileiras + gêneros. Quatro chamadas no total. */
 export async function home() {
   const hit = cache.get('home');
   if (hit && Date.now() - hit.at < HOME_TTL) return hit.value;
 
   const { season, label, year } = currentSeason();
 
-  const [trending, popular, best, seasonal, pool] = await Promise.all([
+  const [trending, seasonal, popular, best] = await Promise.all([
     list({ sort: ['TRENDING_DESC'], perPage: 20 }),
+    list({ sort: ['POPULARITY_DESC'], perPage: 20, season, seasonYear: year }),
     list({ sort: ['POPULARITY_DESC'], perPage: 20 }),
     list({ sort: ['SCORE_DESC'], perPage: 20 }),
-    list({ sort: ['POPULARITY_DESC'], perPage: 20, season, seasonYear: year }),
-    discoverPool(),
   ]);
 
+  const pool = unique([...trending, ...seasonal, ...popular, ...best]);
+
   const value = {
-    hero: unique(trending).slice(0, 6),
+    hero: unique([...trending, ...seasonal]).slice(0, 6),
     sections: [
       { id: 'trending', title: 'Em alta agora', items: unique(trending) },
       { id: 'season', title: `Temporada de ${label} ${year}`, items: unique(seasonal) },
@@ -164,7 +185,7 @@ export async function home() {
       { id: 'top', title: 'Aclamados pela crítica', items: unique(best) },
       { id: 'discover', title: 'Descubra algo novo', items: pool },
     ],
-    genres: topGenres([...trending, ...popular, ...seasonal]),
+    genres: topGenres(pool),
     updatedAt: Date.now(),
   };
 
@@ -176,7 +197,7 @@ export async function home() {
 export async function animeById(id) {
   const key = `anime:${id}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < POOL_TTL) return hit.value;
+  if (hit && Date.now() - hit.at < ANIME_TTL) return hit.value;
 
   const data = await gql(BY_ID_QUERY, { id });
   if (!data.Media) return null;

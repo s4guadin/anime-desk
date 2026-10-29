@@ -124,6 +124,16 @@ async function loadHome() {
     renderHome();
   } catch (err) {
     els.homeStatus.textContent = `Não foi possível carregar o catálogo: ${err.message}`;
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'ghost';
+    retry.textContent = 'Tentar novamente';
+    retry.addEventListener('click', () => {
+      state.home = null;
+      loadHome();
+    });
+    els.homeStatus.append(' ', retry);
   }
 }
 
