@@ -32,7 +32,11 @@ const LIST_QUERY = `
 
 const BY_ID_QUERY = `
   query ($id: Int) {
-    Media(id: $id, type: ANIME) { ${FIELDS} }
+    Media(id: $id, type: ANIME) {
+      ${FIELDS}
+      episodes
+      streamingEpisodes { title thumbnail url site }
+    }
   }
 `;
 
@@ -119,8 +123,45 @@ function normalize(media) {
   };
 }
 
-function unique(items) {
+/**
+ * Os títulos de episódio vêm do AniList via `streamingEpisodes`, no formato do
+ * site de streaming que os cadastrou: "Episódio 12 - Nome", "Episode 12 - Name",
+ * "Ep. 12 - Name". O número sai do prefixo; o resto é o nome.
+ */
+const EP_PREFIX =
+  /^\s*(?:epis[oó]dio|episode|ep\.?|cap[ií]tulo)\s*#?\s*(\d{1,5})\s*(?:[-–—:]\s*)?(.*)$/i;
+const NUM_PREFIX = /^\s*#?(\d{1,5})\s*[-–—:]\s*(.+)$/;
+
+function parseEpisodeTitle(raw) {
+  const text = cleanText(raw);
+  if (!text) return { number: null, title: '' };
+
+  const prefixed = EP_PREFIX.exec(text) || NUM_PREFIX.exec(text);
+  if (!prefixed) return { number: null, title: '' };
+
+  return { number: Number(prefixed[1]), title: prefixed[2].trim() };
+}
+
+function normalizeEpisodes(list) {
   const seen = new Set();
+  const out = [];
+
+  for (const entry of Array.isArray(list) ? list : []) {
+    const { number, title } = parseEpisodeTitle(entry?.title);
+    if (!Number.isFinite(number) || number < 1 || seen.has(number)) continue;
+    seen.add(number);
+    out.push({
+      number,
+      title,
+      thumbnail: entry?.thumbnail || '',
+      site: entry?.site || '',
+    });
+  }
+
+  return out.sort((a, b) => a.number - b.number);
+}
+
+function unique(items) {  const seen = new Set();
   return items.filter((item) => {
     if (seen.has(item.id)) return false;
     seen.add(item.id);
@@ -202,7 +243,10 @@ export async function animeById(id) {
   const data = await gql(BY_ID_QUERY, { id });
   if (!data.Media) return null;
 
-  const value = normalize(data.Media);
+  const value = {
+    ...normalize(data.Media),
+    episodeTitles: normalizeEpisodes(data.Media.streamingEpisodes),
+  };
   cache.set(key, { at: Date.now(), value });
   return value;
 }

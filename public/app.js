@@ -310,7 +310,26 @@ function openAnime(item) {
   renderAnimeHead(item);
   updateToolbar();
   els.browseQ.value = item.titleRomaji || item.title;
+  loadAnimeDetail(item);
   searchReleases(els.browseQ.value);
+}
+
+/** Busca o detalhe no AniList: nomes de episódio, contagem e temporada. */
+async function loadAnimeDetail(item) {
+  if (item.episodeTitles) return;
+
+  try {
+    const res = await fetch(`/api/anime/${item.id}`);
+    const data = await res.json();
+    if (!res.ok) return;
+    if (!state.anime || state.anime.id !== item.id) return;
+
+    state.anime = { ...item, ...data };
+    renderAnimeHead(state.anime);
+    renderReleases();
+  } catch {
+    /* sem detalhe: a lista fica com o nome do release */
+  }
 }
 
 function renderAnimeHead(item) {
@@ -321,6 +340,19 @@ function renderAnimeHead(item) {
   }
 
   els.animeHead.classList.remove('hidden');
+
+  const eps = item.episodeTitles || [];
+  const episodeBlock = eps.length
+    ? `<div class="ep-list">
+        ${eps.slice(0, 60).map((ep) => `
+          <div class="ep-item">
+            <span class="ep-num">EP ${ep.number}</span>
+            <span class="ep-name">${escapeHtml(ep.title || '—')}</span>
+          </div>`).join('')}
+        ${eps.length > 60 ? `<p class="muted">+${eps.length - 60} episódios</p>` : ''}
+      </div>`
+    : '';
+
   els.animeHead.innerHTML = `
     <div class="anime-cover" style="background-image:url('${item.cover}')"></div>
     <div class="anime-info">
@@ -330,6 +362,7 @@ function renderAnimeHead(item) {
         ${item.genres.map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
       </div>
       <p class="anime-desc">${escapeHtml(item.description)}</p>
+      ${episodeBlock}
     </div>`;
 }
 
@@ -566,6 +599,38 @@ function releaseSection(title, items) {
   return section;
 }
 
+function episodeTitleFor(meta) {
+  const anime = state.anime;
+  const list = anime?.episodeTitles;
+  if (!Array.isArray(list) || !list.length) return '';
+  if (meta.range || meta.episode === null) return '';
+  if (anime.episodes && meta.episode > anime.episodes) return '';
+
+  const direct = list.find((ep) => ep.number === meta.episode);
+  if (direct) return direct.title || '';
+
+  // Sequência listada em numeração absoluta ("Episódio 13" numa temporada de 12):
+  // o AniList numera pelo site de streaming, o torrent numera pela temporada.
+  const base = list[0].number;
+  if (base > 1 && anime.episodes && base > anime.episodes) {
+    const shifted = list.find((ep) => ep.number === meta.episode + base - 1);
+    if (shifted) return shifted.title || '';
+  }
+
+  return '';
+}
+
+function releaseHeading(item) {
+  const name = episodeTitleFor(item.meta);
+  if (!name) return { heading: item.title, sub: '' };
+
+  const season = item.meta.season ? `T${item.meta.season} · ` : '';
+  return {
+    heading: `${season}EP ${item.meta.episode} — ${name}`,
+    sub: item.title,
+  };
+}
+
 function releaseRow(item) {
   const chips = [];
   if (item.meta.group) chips.push(`<span class="chip">${escapeHtml(item.meta.group)}</span>`);
@@ -576,11 +641,14 @@ function releaseRow(item) {
   chips.push(`<span class="chip dim">${escapeHtml(item.size)}</span>`);
   chips.push(`<span class="chip dim">${escapeHtml(item.date)}</span>`);
 
+  const { heading, sub } = releaseHeading(item);
+
   const row = document.createElement('article');
   row.className = 'release';
   row.innerHTML = `
     <div class="release-main">
-      <h4>${escapeHtml(item.title)}</h4>
+      <h4>${escapeHtml(heading)}</h4>
+      ${sub ? `<p class="release-sub">${escapeHtml(sub)}</p>` : ''}
       <div class="chips">${chips.join('')}</div>
     </div>
     <div class="release-side">

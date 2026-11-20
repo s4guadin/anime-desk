@@ -63,6 +63,11 @@ winget install Gyan.FFmpeg
 - Ainda dá para ordenar por seeds, tamanho ou data, e filtrar só episódios ou só
   batches.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
+- Releases com episódio identificado aparecem pelo nome do episódio, não pelo nome
+  do arquivo: `T2 · EP 5 — Nome do episódio`, com o título original do torrent em
+  cinza embaixo. O nome vem de `streamingEpisodes` do AniList (buscado ao abrir o
+  anime, com cache de 6h no servidor).
+- O cabeçalho do anime lista os episódios (`EP 12 · Nome`) antes mesmo da busca.
 - Botão **Assistir** abre o player modal e inicia o streaming.
 - Enquanto o vídeo baixa, uma barra mostra o progresso do arquivo; mkv/avi
   mostram o progresso da conversão para mp4 com ETA.
@@ -205,3 +210,8 @@ para servir mídia.
 - Cache em `%TEMP%\anime-desk-cache`; torrents ociosos por 45 min são destruídos.
 - O catálogo exibido é de responsabilidade de quem opera a instância. Torrents
   de anime licenciado continuam sujeitos às leis de direito autoral da região.
+- Nomes de episódio dependem do `streamingEpisodes` do AniList: ele só lista o que
+  algum site de streaming cadastrou (One Piece começa no 62; temporadas novas vêm
+  em numeração absoluta, tipo "Episódio 13" numa temporada de 12). Quando o número
+  não bate, o código tenta o deslocamento da numeração absoluta; se ainda assim não
+  houver nome, a linha volta a mostrar o título do torrent. Kitsu não fornece nomes.
