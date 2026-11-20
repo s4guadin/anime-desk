@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { search } from './src/nyaa.js';
 import { home as animeHome, animeById } from './src/catalog.js';
+import { lookupTitles } from './src/episodes.js';
 import { ffmpegPath } from './src/ffmpeg.js';
 import * as remux from './src/remux.js';
 import * as subtitles from './src/subtitles.js';
@@ -65,6 +66,40 @@ app.get('/api/anime/:id', async (req, res) => {
     const anime = await animeById(id);
     if (!anime) return res.status(404).json({ error: 'anime não encontrado' });
     res.json(anime);
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+/**
+ * Nomes de episódio que o AniList não tem: consulta o Kitsu pelos números
+ * pedidos. `numbers` é numeração absoluta, separada por vírgula (máx. 40).
+ */
+app.get('/api/episodes/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  const numbers = String(req.query.numbers || '')
+    .split(',')
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isInteger(value) && value >= 1 && value <= 5000);
+
+  if (!numbers.length) {
+    return res.status(400).json({ error: 'parâmetro numbers é obrigatório' });
+  }
+
+  try {
+    const anime = await animeById(id);
+    if (!anime) return res.status(404).json({ error: 'anime não encontrado' });
+
+    const titles = await lookupTitles(
+      id,
+      [anime.titleRomaji, anime.titleEnglish],
+      numbers,
+    );
+    res.json({ titles });
   } catch (err) {
     res.status(502).json({ error: err.message });
   }

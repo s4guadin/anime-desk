@@ -64,10 +64,13 @@ winget install Gyan.FFmpeg
   batches.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
 - Releases com episódio identificado aparecem pelo nome do episódio, não pelo nome
-  do arquivo: `T2 · EP 5 — Nome do episódio`, com o título original do torrent em
-  cinza embaixo. O nome vem de `streamingEpisodes` do AniList (buscado ao abrir o
-  anime, com cache de 6h no servidor).
-- O cabeçalho do anime lista os episódios (`EP 12 · Nome`) antes mesmo da busca.
+  do arquivo: `EP 1071 · Luffy's Peak - Attained! Gear Five`, com o título original
+  do torrent em cinza embaixo.
+- Nomes vêm de duas fontes: `streamingEpisodes` do AniList (o que algum site de
+  streaming cadastrou) e, para as lacunas, o Kitsu consultado por número
+  (`/api/episodes/:id?numbers=`), com cache em disco de 30 dias.
+- Séries contínuas em que o tracker numera por temporada e a fonte numera a série
+  inteira (One Piece S23E01) usam `season-offsets.json` na raiz.
 - Botão **Assistir** abre o player modal e inicia o streaming.
 - Enquanto o vídeo baixa, uma barra mostra o progresso do arquivo; mkv/avi
   mostram o progresso da conversão para mp4 com ETA.
@@ -103,13 +106,30 @@ winget install Gyan.FFmpeg
 - Filmes e episódios em mp4 com faixas internas também funcionam: o mesmo endpoint
   lê o mp4 pelo `/api/stream`.
 
-## Rotas da API
+## Nomes de episódio
 
+- `streamingEpisodes` do AniList cobre parte da série. O que falta é pedido ao Kitsu
+  por número, uma consulta por episódio (máx. 40 por lote), com cache em
+  `data/episodes/<anilistId>.json` por 30 dias.
+- `season-offsets.json` na raiz resolve as séries contínuas, em que o tracker numera
+  por temporada e a fonte numera a série inteira:
+
+```json
+{ "21": { "23": 1071 } }
+```
+
+  Lê: AniList id 21, temporada 23 do tracker começa no episódio absoluto 1071. Sem a
+  entrada, o código tenta a numeração direta e, se a lista vier em numeração absoluta
+  (`Episódio 13` numa temporada de 12), aplica o deslocamento pelo tamanho da lista.
+  Se nada casar, a linha volta a mostrar o nome do release.
+
+## Rotas da API
 | Rota | Função |
 |---|---|
 | `GET /api/home` | hero, fileiras, gêneros (cache de 60 min) |
 | `GET /api/anime/:id` | metadados de um anime no AniList |
 | `GET /api/search?q=&c=1_2&page=1` | busca no nyaa, devolve magnet, seeds, tamanho |
+| `GET /api/episodes/:id?numbers=1,2,3` | nomes de episódio no Kitsu para os números pedidos |
 | `POST /api/open` | recebe `{ magnet }`, adiciona no WebTorrent, devolve `infoHash` |
 | `GET /api/status/:hash` | progresso, peers e lista de arquivos |
 | `GET /api/stream/:hash/:idx` | arquivo com suporte a `Range` (mp4/webm) |
@@ -136,6 +156,8 @@ anime-desk/
 │  ├─ ffmpeg.js       # descobre o binário do ffmpeg
 │  ├─ remux.js        # fila de conversão + cache em data/remux
 │  ├─ subtitles.js    # faixas do container -> WebVTT, cache em data/subs
+│  ├─ episodes.js     # nomes de episódio no Kitsu por número, cache em data/episodes
+│  ├─ offsets.js      # lê season-offsets.json (temporada -> episódio absoluto)
 │  └─ torrents.js     # registry WebTorrent, status, GC de 45min└─ public/
    ├─ index.html      # home, browse e modal do player
    ├─ app.js          # hero, fileiras, filtros, releases, player
@@ -210,8 +232,7 @@ para servir mídia.
 - Cache em `%TEMP%\anime-desk-cache`; torrents ociosos por 45 min são destruídos.
 - O catálogo exibido é de responsabilidade de quem opera a instância. Torrents
   de anime licenciado continuam sujeitos às leis de direito autoral da região.
-- Nomes de episódio dependem do `streamingEpisodes` do AniList: ele só lista o que
-  algum site de streaming cadastrou (One Piece começa no 62; temporadas novas vêm
-  em numeração absoluta, tipo "Episódio 13" numa temporada de 12). Quando o número
-  não bate, o código tenta o deslocamento da numeração absoluta; se ainda assim não
-  houver nome, a linha volta a mostrar o título do torrent. Kitsu não fornece nomes.
+- Nomes de episódio: o AniList só lista o que algum site de streaming cadastrou (One
+  Piece começa no 62), então o Kitsu completa por número. Temporadas de séries
+  contínuas precisam de `season-offsets.json`; sem ele a linha mostra o release.
+  Kitsu usa títulos em inglês.

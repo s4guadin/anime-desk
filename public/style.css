@@ -355,42 +355,6 @@ main {
   max-width: 900px;
 }
 
-.ep-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 6px;
-  margin-top: 14px;
-  max-height: 232px;
-  overflow-y: auto;
-  padding-right: 6px;
-}
-
-.ep-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel);
-  font-size: 12.5px;
-  min-width: 0;
-}
-
-.ep-num {
-  flex: 0 0 auto;
-  color: var(--accent-2);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.ep-name {
-  color: #c3cadb;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .browse-tools { margin: 18px 0 8px; }
 
 #browse-form { display: flex; gap: 8px; }

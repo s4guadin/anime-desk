@@ -1,3 +1,5 @@
+import { seasonOffsets } from './offsets.js';
+
 const ENDPOINT = 'https://graphql.anilist.co';
 const HOME_TTL = 60 * 60 * 1000;
 const ANIME_TTL = 6 * 60 * 60 * 1000;
@@ -7,6 +9,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const FIELDS = `
   id
+  idMal
   title { romaji english native }
   coverImage { extraLarge large color }
   bannerImage
@@ -245,7 +248,9 @@ export async function animeById(id) {
 
   const value = {
     ...normalize(data.Media),
+    idMal: data.Media.idMal ?? null,
     episodeTitles: normalizeEpisodes(data.Media.streamingEpisodes),
+    seasonOffsets: seasonOffsets(data.Media.id),
   };
   cache.set(key, { at: Date.now(), value });
   return value;

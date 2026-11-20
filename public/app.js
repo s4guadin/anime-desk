@@ -56,6 +56,8 @@ const state = {
   subs: [],
   subsTrack: null,
   subsOpen: false,
+  extraTitles: {},
+  titlesAsked: new Set(),
   currentPlay: null,
   canRemux: false,
 };
@@ -306,6 +308,8 @@ function openAnime(item) {
   state.anime = item;
   state.filter = 'all';
   state.sort = 'episode';
+  state.extraTitles = {};
+  state.titlesAsked = new Set();
   showView('browse');
   renderAnimeHead(item);
   updateToolbar();
@@ -340,19 +344,6 @@ function renderAnimeHead(item) {
   }
 
   els.animeHead.classList.remove('hidden');
-
-  const eps = item.episodeTitles || [];
-  const episodeBlock = eps.length
-    ? `<div class="ep-list">
-        ${eps.slice(0, 60).map((ep) => `
-          <div class="ep-item">
-            <span class="ep-num">EP ${ep.number}</span>
-            <span class="ep-name">${escapeHtml(ep.title || '—')}</span>
-          </div>`).join('')}
-        ${eps.length > 60 ? `<p class="muted">+${eps.length - 60} episódios</p>` : ''}
-      </div>`
-    : '';
-
   els.animeHead.innerHTML = `
     <div class="anime-cover" style="background-image:url('${item.cover}')"></div>
     <div class="anime-info">
@@ -362,7 +353,6 @@ function renderAnimeHead(item) {
         ${item.genres.map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
       </div>
       <p class="anime-desc">${escapeHtml(item.description)}</p>
-      ${episodeBlock}
     </div>`;
 }
 
@@ -565,6 +555,8 @@ function renderReleases() {
     group.items.sort(sorter(state.sort));
     els.releases.appendChild(releaseSection(`${group.label} (${group.items.length})`, group.items));
   }
+
+  fetchMissingTitles();
 }
 
 function sorter(kind) {
@@ -599,34 +591,90 @@ function releaseSection(title, items) {
   return section;
 }
 
+function hasOffset(meta) {
+  const offsets = state.anime?.seasonOffsets || {};
+  return Boolean(meta.season && offsets[meta.season]);
+}
+
+/** Número absoluto do episódio na série: temporada + offset quando existe. */
+function absoluteEpisode(meta) {
+  if (meta.range || meta.episode === null) return null;
+  const offsets = state.anime?.seasonOffsets || {};
+  if (meta.season && offsets[meta.season]) return offsets[meta.season] + meta.episode - 1;
+  return meta.episode;
+}
+
+function titleForAbsolute(number) {
+  const list = state.anime?.episodeTitles;
+  if (Array.isArray(list)) {
+    const hit = list.find((ep) => ep.number === number);
+    if (hit?.title) return hit.title;
+  }
+  return state.extraTitles?.[number] || '';
+}
+
 function episodeTitleFor(meta) {
   const anime = state.anime;
-  const list = anime?.episodeTitles;
-  if (!Array.isArray(list) || !list.length) return '';
-  if (meta.range || meta.episode === null) return '';
-  if (anime.episodes && meta.episode > anime.episodes) return '';
+  if (!anime || meta.range || meta.episode === null) return '';
 
-  const direct = list.find((ep) => ep.number === meta.episode);
-  if (direct) return direct.title || '';
+  const absolute = absoluteEpisode(meta);
+  if (absolute === null) return '';
+  if (anime.episodes && absolute > anime.episodes && !hasOffset(meta)) return '';
+
+  const direct = titleForAbsolute(absolute);
+  if (direct) return direct;
 
   // Sequência listada em numeração absoluta ("Episódio 13" numa temporada de 12):
   // o AniList numera pelo site de streaming, o torrent numera pela temporada.
-  const base = list[0].number;
-  if (base > 1 && anime.episodes && base > anime.episodes) {
-    const shifted = list.find((ep) => ep.number === meta.episode + base - 1);
-    if (shifted) return shifted.title || '';
+  const list = anime.episodeTitles || [];
+  const base = list.length ? list[0].number : 0;
+  if (!hasOffset(meta) && base > 1 && anime.episodes && base > anime.episodes) {
+    const shifted = titleForAbsolute(meta.episode + base - 1);
+    if (shifted) return shifted;
   }
 
   return '';
+}
+
+async function fetchMissingTitles() {
+  const anime = state.anime;
+  if (!anime?.id || !state.releases.length) return;
+  // Sem o detalhe não há offsets nem contagem: a busca por número seria chute.
+  if (!Array.isArray(anime.episodeTitles)) return;
+
+  const wanted = [];
+  for (const release of state.releases) {
+    const absolute = absoluteEpisode(release.meta);
+    if (!absolute || titleForAbsolute(absolute)) continue;
+    if (state.titlesAsked.has(absolute)) continue;
+    if (anime.episodes && absolute > anime.episodes && !hasOffset(release.meta)) continue;
+    wanted.push(absolute);
+  }
+
+  const numbers = [...new Set(wanted)].sort((a, b) => a - b).slice(0, 40);
+  if (!numbers.length) return;
+
+  for (const number of numbers) state.titlesAsked.add(number);
+
+  try {
+    const res = await fetch(`/api/episodes/${anime.id}?numbers=${numbers.join(',')}`);
+    const data = await res.json();
+    if (!res.ok || !data.titles) return;
+    if (state.anime?.id !== anime.id) return;
+
+    Object.assign(state.extraTitles, data.titles);
+    renderReleases();
+  } catch {
+    /* sem nomes: a linha segue com o título do release */
+  }
 }
 
 function releaseHeading(item) {
   const name = episodeTitleFor(item.meta);
   if (!name) return { heading: item.title, sub: '' };
 
-  const season = item.meta.season ? `T${item.meta.season} · ` : '';
   return {
-    heading: `${season}EP ${item.meta.episode} — ${name}`,
+    heading: `EP ${item.meta.episode} · ${name}`,
     sub: item.title,
   };
 }
