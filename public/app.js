@@ -653,15 +653,52 @@ function renderCurrentView() {
   renderReleases();
 }
 
+/**
+ * Temporada de um release. Quando o título não traz `S2`/`2nd Season`, o número
+ * é absoluto e o `season-offsets.json` diz em que temporada ele cai.
+ */
+function seasonOf(meta) {
+  if (meta.season) return meta.season;
+  if (meta.episode === null || meta.episode === undefined) return null;
+
+  const offsets = state.anime?.seasonOffsets || {};
+  const entries = Object.entries(offsets)
+    .map(([key, start]) => ({ season: Number(key), start: Number(start) }))
+    .sort((a, b) => a.start - b.start);
+
+  let hit = null;
+  for (const entry of entries) {
+    if (meta.episode >= entry.start) hit = entry;
+  }
+
+  if (hit) return hit.season;
+
+  // Abaixo do primeiro mapa conhecido: se o mapa começa na temporada 2, é a 1.
+  const second = entries.find((entry) => entry.season === 2);
+  return second ? 1 : null;
+}
+
+/** Número do episódio dentro da temporada. */
+function localNumberOf(meta) {
+  if (meta.season) return meta.episode;
+  const season = seasonOf(meta);
+  if (season === null || season === undefined) return meta.episode;
+  const start = state.anime?.seasonOffsets?.[season];
+  if (!start) return meta.episode;
+  return meta.episode - start + 1;
+}
+
 function buildEpisodeIndex() {
   const seasons = new Map();
 
   for (const release of state.releases) {
     const meta = release.meta;
-    const key = meta.season ?? 0;
+    const season = seasonOf(meta);
+    const key = season ?? 0;
+
     let bucket = seasons.get(key);
     if (!bucket) {
-      bucket = { season: meta.season, episodes: new Map(), extras: [] };
+      bucket = { season, episodes: new Map(), extras: [] };
       seasons.set(key, bucket);
     }
 
@@ -670,10 +707,11 @@ function buildEpisodeIndex() {
       continue;
     }
 
-    let entry = bucket.episodes.get(meta.episode);
+    const number = localNumberOf(meta);
+    let entry = bucket.episodes.get(number);
     if (!entry) {
-      entry = { number: meta.episode, releases: [] };
-      bucket.episodes.set(meta.episode, entry);
+      entry = { number, releases: [] };
+      bucket.episodes.set(number, entry);
     }
     entry.releases.push(release);
   }
@@ -699,7 +737,7 @@ function buildReleaseMaps() {
     const meta = release.meta;
     if (meta.range || meta.episode === null) continue;
 
-    const key = `${meta.season ?? 0}:${meta.episode}`;
+    const key = `${seasonOf(meta) ?? 0}:${localNumberOf(meta)}`;
     if (!composite.has(key)) composite.set(key, []);
     composite.get(key).push(release);
 
@@ -766,7 +804,7 @@ function referenceCoverage(entries, mode) {
     total += 1;
 
     const key = mode === 'season'
-      ? `${meta.season ?? 0}:${meta.episode}`
+      ? `${seasonOf(meta) ?? 0}:${localNumberOf(meta)}`
       : absoluteEpisode(meta);
     if (keys.has(key)) matched += 1;
   }
@@ -774,11 +812,29 @@ function referenceCoverage(entries, mode) {
   return total ? matched / total : 0;
 }
 
+function trackerSeasons() {
+  const seasons = new Set();
+  for (const release of state.releases) {
+    const season = seasonOf(release.meta);
+    if (season) seasons.add(season);
+  }
+  return seasons;
+}
+
 function chooseReference(maps) {
   const tvmaze = referenceFromTvmaze(maps);
-  if (tvmaze.length && referenceCoverage(tvmaze, 'season') >= 0.5) {
-    return { entries: tvmaze, mode: 'season', source: 'tvmaze' };
+  const seasons = trackerSeasons();
+
+  if (tvmaze.length) {
+    const tvmazeSeasons = new Set(tvmaze.map((entry) => entry.season));
+    // Só usa o TVmaze se ele cobre *todas* as temporadas vistas nos releases;
+    // senão episódio de temporada não catalogada some da grade.
+    const covered = [...seasons].every((season) => tvmazeSeasons.has(season));
+    if (covered) return { entries: tvmaze, mode: 'season', source: 'tvmaze' };
   }
+
+  // Release com temporada explícita: a grade é por temporada, uma aba para cada.
+  if (seasons.size) return null;
 
   const anilist = referenceFromAnilist(maps);
   if (anilist.length && referenceCoverage(anilist, 'number') >= 0.5) {

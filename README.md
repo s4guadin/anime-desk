@@ -59,8 +59,11 @@ winget install Gyan.FFmpeg
 
 - Cabeçalho com capa, nota, ano, episódios, gêneros e sinopse.
 - **Escolha seu episódio**: grade de cartões (`Ep. 1`, `Ep. 2`, …) com miniatura,
-  nome do episódio e o número de releases daquele episódio no canto. Abas `T2`,
-  `T3`… aparecem quando a busca traz mais de uma temporada.
+  nome do episódio e o número de releases daquele episódio no canto.
+- **Uma aba por temporada** (`T1`, `T2`, `T3`…): episódio da temporada 3 fica em
+  `T3`, com numeração recomeçando do 1 em cada aba. Release sem `S3`/`3rd Season` no
+  título é encaixado pela tabela `season-offsets.json`; o que não casa com nenhuma
+  temporada vai para **Sem temporada**.
 - A **ordem é a da ficha oficial**, não a ordem em que o nyaa devolveu: o TVmaze
   fornece temporada + episódio e o AniList a lista da série; a grade mostra todos os
   episódios dessa lista, inclusive os que ainda não têm release (esmaecidos e
