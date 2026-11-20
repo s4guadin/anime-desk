@@ -13,6 +13,7 @@ O vídeo é servido por WebTorrent direto no navegador.
 - Cheerio (parse da listagem do nyaa)
 - WebTorrent (cliente BitTorrent com streaming)
 - ffmpeg (remux de mkv/avi para mp4 com cache em disco)
+- Legendas do container (ASS/SSA/SRT) extraídas para WebVTT sob demanda
 
 ## Instalação
 
@@ -33,6 +34,7 @@ Variáveis de ambiente:
 | `CATALOG_PROVIDER` | automático   | Força `anilist` ou `kitsu`   |
 | `REMUX_MAX_FILES` | `8`           | Máximo de mp4 no cache       |
 | `REMUX_MAX_BYTES` | `2147483648`  | Tamanho máximo do cache (2 GB) |
+| `SUBS_MAX_FILES`  | `40`          | Máximo de `.vtt` no cache de legendas |
 
 O servidor procura o ffmpeg nesta ordem: `FFMPEG_PATH`, o binário do pacote
 `ffmpeg-static` (instalado pelo `npm install`), a instalação do winget e, por
@@ -77,6 +79,25 @@ winget install Gyan.FFmpeg
 - O cache é podado automaticamente pelos limites `REMUX_MAX_FILES` e
   `REMUX_MAX_BYTES`.
 
+## Legendas
+
+- A lista de faixas vem do cabeçalho do arquivo: `GET /api/subs/:hash/:idx` custa
+  poucos KB e devolve `{ track, codec, lang, title, supported, label, state }`.
+- O botão **Legendas** aparece no player quando o arquivo tem faixas. Escolher uma
+  faixa extrai o stream para `data/subs/<hash>-<idx>-<track>.vtt` e o player
+  carrega como `<track kind="subtitles">`, com o seletor nativo do navegador
+  desligado — quem manda é o menu do site.
+- ASS/SSA, SRT e WebVTT convertem direto. Legendas em imagem (`hdmv_pgs_subtitle`,
+  `dvd_subtitle`, `xsub`) vêm marcadas como **imagem (sem conversão)** e ficam
+  desabilitadas: converter exigiria reencode de vídeo.
+- A extração lê o arquivo inteiro, porque a faixa é intercalada no container. Na
+  primeira vez isso significa baixar o episódio todo uma vez; o progresso e o ETA
+  aparecem no rodapé do player. Depois, o `.vtt` sai do disco na hora.
+- O idioma escolhido fica em `localStorage` (`anime-desk-subs-lang`). Se a mesma
+  faixa já estiver em cache, ela liga sozinha no próximo episódio.
+- Filmes e episódios em mp4 com faixas internas também funcionam: o mesmo endpoint
+  lê o mp4 pelo `/api/stream`.
+
 ## Rotas da API
 
 | Rota | Função |
@@ -90,6 +111,10 @@ winget install Gyan.FFmpeg
 | `POST /api/remux/:hash/:idx/prepare` | enfileira o remux para mp4 (cache) |
 | `GET /api/remux-status/:hash/:idx` | estado, porcentagem e ETA do remux |
 | `GET /api/remux/:hash/:idx` | mp4 já convertido, com `Range` |
+| `GET /api/subs/:hash/:idx` | faixas de legenda do arquivo + estado do cache |
+| `POST /api/subs/:hash/:idx/:track/prepare` | enfileira a extração da faixa para WebVTT |
+| `GET /api/subs/:hash/:idx/:track/status` | estado, porcentagem e ETA da extração |
+| `GET /api/subs/:hash/:idx/:track.vtt` | o `.vtt` extraído (`text/vtt`) |
 | `GET /api/health` | status + flag `ffmpeg` |
 
 ## Estrutura
@@ -105,8 +130,8 @@ anime-desk/
 │  ├─ nyaa.js         # scraping + normalização + cache
 │  ├─ ffmpeg.js       # descobre o binário do ffmpeg
 │  ├─ remux.js        # fila de conversão + cache em data/remux
-│  └─ torrents.js     # registry WebTorrent, status, GC de 45min
-└─ public/
+│  ├─ subtitles.js    # faixas do container -> WebVTT, cache em data/subs
+│  └─ torrents.js     # registry WebTorrent, status, GC de 45min└─ public/
    ├─ index.html      # home, browse e modal do player
    ├─ app.js          # hero, fileiras, filtros, releases, player
    └─ style.css

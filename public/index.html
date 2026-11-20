@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="/style.css?v=5" />
+  <link rel="stylesheet" href="/style.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -63,8 +63,13 @@
           <h2 id="player-title">—</h2>
           <p id="player-meta" class="muted"></p>
         </div>
-        <button id="close-player" type="button" aria-label="Fechar player">✕</button>
+        <div class="modal-actions">
+          <button id="subs-btn" class="ghost subs-btn hidden" type="button"
+                  aria-haspopup="true" aria-expanded="false">Legendas</button>
+          <button id="close-player" type="button" aria-label="Fechar player">✕</button>
+        </div>
       </div>
+      <div id="subs-menu" class="subs-menu hidden"></div>
       <div class="video-wrap">
         <video id="video" controls playsinline preload="metadata"></video>
         <div id="buffer" class="buffer hidden">
@@ -77,6 +82,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

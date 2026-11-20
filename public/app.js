@@ -25,6 +25,8 @@ const els = {
   bufferLabel: $('#buffer-label'),
   files: $('#files'),
   closePlayer: $('#close-player'),
+  subsBtn: $('#subs-btn'),
+  subsMenu: $('#subs-menu'),
   searchForm: $('#search-form'),
   searchInput: $('#q'),
   logo: $('#logo'),
@@ -34,6 +36,7 @@ const els = {
 const DIRECT = new Set(['mp4', 'm4v', 'webm', 'ogv']);
 const VIDEO_EXT = new Set(['mp4', 'm4v', 'mkv', 'webm', 'avi', 'mov', 'ogv', 'ts']);
 const HERO_INTERVAL = 9000;
+const SUBS_PREF = 'anime-desk-subs-lang';
 
 const state = {
   home: null,
@@ -49,6 +52,10 @@ const state = {
   pollTimer: null,
   remuxTimer: null,
   progressTimer: null,
+  subsTimer: null,
+  subs: [],
+  subsTrack: null,
+  subsOpen: false,
   currentPlay: null,
   canRemux: false,
 };
@@ -602,6 +609,7 @@ async function startPlay(item) {
   els.playerMeta.textContent = `${item.size} · ${item.seeders} seeds`;
   els.playerStatus.textContent = 'Conectando ao torrent…';
   els.files.innerHTML = '';
+  resetSubs();
   els.video.removeAttribute('src');
   els.video.load();
 
@@ -694,6 +702,8 @@ function play(hash, file, button) {
   els.video.removeAttribute('src');
   els.video.load();
   state.currentPlay = { hash, file };
+
+  loadSubs(hash, file);
 
   const direct = DIRECT.has(file.ext);
   const fallback = !direct && !state.canRemux;
@@ -837,10 +847,242 @@ function stopProgressPoll() {
   state.progressTimer = null;
 }
 
+/* ---------- legendas ---------- */
+
+function prefLang() {
+  try {
+    return localStorage.getItem(SUBS_PREF) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setPrefLang(lang) {
+  try {
+    if (lang) localStorage.setItem(SUBS_PREF, lang);
+  } catch {
+    /* armazenamento bloqueado */
+  }
+}
+
+function subTrackState(track) {
+  if (state.subsTrack === track.track) return 'ativo';
+  if (track.state === 'done') return 'pronta';
+  if (track.state === 'running') return 'extraindo…';
+  if (track.state === 'queued') return 'na fila';
+  if (track.state === 'error') return 'erro';
+  return 'extrair';
+}
+
+function renderSubsMenu() {
+  if (!state.subs.length) {
+    els.subsMenu.classList.add('hidden');
+    els.subsBtn.classList.add('hidden');
+    return;
+  }
+
+  els.subsMenu.innerHTML = '';
+  const off = document.createElement('button');
+  off.type = 'button';
+  off.innerHTML = '<span>Desligadas</span><span class="subs-state">—</span>';
+  off.classList.toggle('active', state.subsTrack === null);
+  off.addEventListener('click', () => {
+    detachSubs();
+    renderSubsMenu();
+    els.subsBtn.classList.remove('on');
+  });
+  els.subsMenu.appendChild(off);
+
+  for (const track of state.subs) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.disabled = !track.supported;
+    row.classList.toggle('active', state.subsTrack === track.track);
+
+    const name = document.createElement('span');
+    name.textContent = track.label;
+    const status = document.createElement('span');
+    const label = subTrackState(track);
+    status.className = `subs-state${label === 'pronta' || label === 'ativo' ? ' done' : ''}${
+      label === 'erro' ? ' error' : ''}`;
+    status.textContent = label;
+
+    row.append(name, status);
+    row.addEventListener('click', () => selectSubs(track));
+    els.subsMenu.appendChild(row);
+  }
+}
+
+function toggleSubsMenu(force) {
+  if (!state.subs.length) return;
+  state.subsOpen = force ?? !state.subsOpen;
+  els.subsMenu.classList.toggle('hidden', !state.subsOpen);
+  els.subsBtn.setAttribute('aria-expanded', String(state.subsOpen));
+}
+
+function clearSubsTracks() {
+  for (const node of [...els.video.querySelectorAll('track')]) node.remove();
+  for (const track of els.video.textTracks) track.mode = 'disabled';
+}
+
+function detachSubs() {
+  stopSubsPoll();
+  state.subsTrack = null;
+  clearSubsTracks();
+}
+
+function applySubsMode() {
+  const show = state.subsTrack !== null;
+  for (const track of els.video.textTracks) track.mode = show ? 'showing' : 'disabled';
+}
+
+function attachSubs(hash, file, track) {
+  stopSubsPoll();
+  clearSubsTracks();
+
+  const el = document.createElement('track');
+  el.kind = 'subtitles';
+  el.label = track.label;
+  el.srclang = track.lang || 'und';
+  el.src = `/api/subs/${hash}/${file.idx}/${track.track}.vtt`;
+  el.default = true;
+  el.addEventListener('load', applySubsMode);
+  els.video.appendChild(el);
+
+  state.subsTrack = track.track;
+  track.state = 'done';
+  setPrefLang(track.lang);
+  applySubsMode();
+  renderSubsMenu();
+  els.subsBtn.classList.add('on');
+}
+
+function resetSubs() {
+  stopSubsPoll();
+  state.subs = [];
+  state.subsTrack = null;
+  state.subsOpen = false;
+  clearSubsTracks();
+  els.subsBtn.classList.add('hidden');
+  els.subsBtn.classList.remove('on');
+  els.subsBtn.setAttribute('aria-expanded', 'false');
+  els.subsBtn.textContent = 'Legendas';
+  els.subsMenu.classList.add('hidden');
+  els.subsMenu.innerHTML = '';
+}
+
+function stopSubsPoll() {
+  clearInterval(state.subsTimer);
+  state.subsTimer = null;
+}
+
+async function loadSubs(hash, file) {
+  resetSubs();
+  if (!state.canRemux) return;
+
+  try {
+    const res = await fetch(`/api/subs/${hash}/${file.idx}`);
+    const data = await res.json();
+    if (!res.ok || !Array.isArray(data.tracks) || !data.tracks.length) return;
+    if (!state.currentPlay || state.currentPlay.file.idx !== file.idx) return;
+
+    state.subs = data.tracks;
+    els.subsBtn.textContent = `Legendas · ${data.tracks.length}`;
+    els.subsBtn.classList.remove('hidden');
+    renderSubsMenu();
+
+    const pref = prefLang();
+    const ready = pref
+      ? state.subs.find((track) => track.supported && track.lang === pref && track.state === 'done')
+      : null;
+    if (ready) attachSubs(hash, file, ready);
+  } catch {
+    /* arquivo sem faixas ou rede fora */
+  }
+}
+
+async function selectSubs(track) {
+  if (!state.currentPlay || !track.supported) return;
+  const { hash, file } = state.currentPlay;
+
+  toggleSubsMenu(false);
+
+  if (track.state === 'done') {
+    attachSubs(hash, file, track);
+    return;
+  }
+
+  track.state = 'queued';
+  renderSubsMenu();
+  els.playerStatus.textContent = `Extraindo legenda: ${track.label}`;
+
+  try {
+    const res = await fetch(`/api/subs/${hash}/${file.idx}/${track.track}/prepare`, {
+      method: 'POST',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao extrair a legenda');
+
+    if (data.state === 'done') {
+      attachSubs(hash, file, track);
+      return;
+    }
+    pollSubs(hash, file, track);
+  } catch (err) {
+    track.state = 'error';
+    renderSubsMenu();
+    els.playerStatus.textContent = `Legenda: ${err.message}`;
+  }
+}
+
+function pollSubs(hash, file, track) {
+  stopSubsPoll();
+
+  const tick = async () => {
+    if (!state.currentPlay || state.currentPlay.file.idx !== file.idx) {
+      stopSubsPoll();
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/subs/${hash}/${file.idx}/${track.track}/status`);
+      const data = await res.json();
+
+      if (data.state === 'done') {
+        stopSubsPoll();
+        attachSubs(hash, file, track);
+        els.playerStatus.textContent = `Legenda ativa: ${track.label}`;
+        return;
+      }
+      if (data.state === 'error') {
+        stopSubsPoll();
+        track.state = 'error';
+        renderSubsMenu();
+        els.playerStatus.textContent = `Legenda: ${data.error || 'falha na extração'}`;
+        return;
+      }
+
+      track.state = data.state;
+      const percent = Math.round(data.percent || 0);
+      const eta = data.etaSeconds ? ` · ~${fmtEta(data.etaSeconds)}` : '';
+      els.playerStatus.textContent =
+        `Extraindo legenda… ${percent}%${eta} (baixa o episódio inteiro uma vez)`;
+      renderSubsMenu();
+    } catch (err) {
+      stopSubsPoll();
+      els.playerStatus.textContent = `Legenda: ${err.message}`;
+    }
+  };
+
+  tick();
+  state.subsTimer = setInterval(tick, 1200);
+}
+
 function closePlayer() {
   stopPolling();
   stopRemuxPoll();
   stopProgressPoll();
+  resetSubs();
   hideBuffer();
   state.currentPlay = null;
   els.video.pause();
@@ -899,6 +1141,13 @@ els.backBtn.addEventListener('click', () => {
 els.logo.addEventListener('click', loadHome);
 els.homeBtn.addEventListener('click', loadHome);
 els.closePlayer.addEventListener('click', closePlayer);
+els.subsBtn.addEventListener('click', () => toggleSubsMenu());
+
+document.addEventListener('click', (event) => {
+  if (!state.subsOpen) return;
+  if (els.subsMenu.contains(event.target) || els.subsBtn.contains(event.target)) return;
+  toggleSubsMenu(false);
+});
 
 els.player.addEventListener('click', (event) => {
   if (event.target === els.player) closePlayer();

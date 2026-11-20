@@ -6,6 +6,7 @@ import { search } from './src/nyaa.js';
 import { home as animeHome, animeById } from './src/catalog.js';
 import { ffmpegPath } from './src/ffmpeg.js';
 import * as remux from './src/remux.js';
+import * as subtitles from './src/subtitles.js';
 import * as torrents from './src/torrents.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -197,11 +198,105 @@ app.get('/api/remux/:hash/:idx', (req, res) => {
   });
 });
 
+/**
+ * Legendas: faixas do container extraídas para WebVTT em data/subs.
+ * A lista vem do cabeçalho (barato); a extração lê o arquivo inteiro, então
+ * roda sob demanda e fica em cache no disco.
+ */
+function subTarget(req) {
+  const hash = String(req.params.hash || '');
+  const idx = Number(req.params.idx);
+  const track = req.params.track === undefined ? null : Number(req.params.track);
+
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(hash)) {
+    return { error: 'hash inválido' };
+  }
+  if (!Number.isInteger(idx) || idx < 0) return { error: 'índice inválido' };
+  if (track !== null && (!Number.isInteger(track) || track < 0 || track > 31)) {
+    return { error: 'faixa inválida' };
+  }
+  return { hash, idx, track };
+}
+
+function sourceFor(hash, idx) {
+  return `http://127.0.0.1:${PORT}/api/stream/${hash}/${idx}`;
+}
+
+app.get('/api/subs/:hash/:idx', async (req, res) => {
+  const target = subTarget(req);
+  if (target.error) return res.status(400).json({ error: target.error });
+
+  const { hash, idx } = target;
+  const entry = torrents.get(hash);
+  if (!entry || !entry.ready) {
+    return res.status(425).json({ error: 'torrent ainda não está pronto', tracks: [] });
+  }
+  if (!entry.torrent.files[idx]) return res.status(404).json({ error: 'arquivo não encontrado' });
+  if (!ffmpegOk) {
+    return res.status(503).json({ error: 'ffmpeg não encontrado no servidor', tracks: [] });
+  }
+
+  try {
+    const { tracks } = await subtitles.probe(hash, idx, sourceFor(hash, idx));
+    res.json({
+      tracks: tracks.map((track) => ({
+        ...track,
+        label: subtitles.labelFor(track),
+        state: subtitles.status(hash, idx, track.track).state,
+      })),
+    });
+  } catch (err) {
+    res.status(502).json({ error: err.message, tracks: [] });
+  }
+});
+
+app.post('/api/subs/:hash/:idx/:track/prepare', (req, res) => {
+  const target = subTarget(req);
+  if (target.error) return res.status(400).json({ error: target.error });
+
+  const { hash, idx, track } = target;
+  const entry = torrents.get(hash);
+  if (!entry || !entry.ready) {
+    return res.status(425).json({ error: 'torrent ainda não está pronto' });
+  }
+  if (!entry.torrent.files[idx]) return res.status(404).json({ error: 'arquivo não encontrado' });
+  if (!ffmpegOk) {
+    return res.status(503).json({ error: 'ffmpeg não encontrado no servidor' });
+  }
+
+  res.status(202).json(subtitles.ensure(hash, idx, track, sourceFor(hash, idx)));
+});
+
+app.get('/api/subs/:hash/:idx/:track/status', (req, res) => {
+  const target = subTarget(req);
+  if (target.error) return res.status(400).json({ error: target.error });
+  res.json(subtitles.status(target.hash, target.idx, target.track));
+});
+
+app.get('/api/subs/:hash/:idx/:track.vtt', (req, res) => {
+  const target = subTarget(req);
+  if (target.error) return res.status(400).json({ error: target.error });
+
+  const file = subtitles.pathFor(target.hash, target.idx, target.track);
+  if (!file) return res.status(400).json({ error: 'parâmetros inválidos' });
+
+  const state = subtitles.status(target.hash, target.idx, target.track);
+  if (state.state !== 'done') {
+    return res.status(425).json({ error: 'legenda ainda não foi extraída', ...state });
+  }
+
+  res.sendFile(file, {
+    headers: {
+      'Content-Type': 'text/vtt; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+});
+
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'rota inexistente' });
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
-
 app.listen(PORT, () => {
   console.log(`anime-desk em http://localhost:${PORT}`);
   probeFfmpeg().then((ok) => {
