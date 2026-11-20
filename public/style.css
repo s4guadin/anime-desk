@@ -638,6 +638,7 @@ main {
 .chip.ep { color: var(--text); border-color: #3a3f52; }
 .chip.batch { color: var(--accent-2); border-color: #1f4a41; }
 .chip.dim { color: #6f7a90; }
+.chip.src { color: #ff6a8a; border-color: #4a2432; text-transform: lowercase; }
 
 .seed { color: var(--accent-2); font-weight: 600; }
 .leech { color: #ff7a7a; }

@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { search } from './src/nyaa.js';
+import { search } from './src/search.js';
 import { home as animeHome, animeById } from './src/catalog.js';
 import { lookupTitles } from './src/episodes.js';
 import { seasonTitles } from './src/tvmaze.js';

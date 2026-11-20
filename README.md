@@ -33,6 +33,8 @@ Variáveis de ambiente:
 | `NYAA_BASE`   | `https://nyaa.si` | Espelho/proxy do nyaa        |
 | `FFMPEG_PATH` | automático        | Caminho do binário ffmpeg    |
 | `CATALOG_PROVIDER` | automático   | Força `anilist` ou `kitsu`   |
+| `SEARCH_PROVIDERS` | `nyaa,animetosho` | Provedores de busca de release, em ordem de prioridade |
+| `ANIMETOSHO_BASE` | `https://animetosho.org` | Espelho do Anime Tosho |
 | `REMUX_MAX_FILES` | `8`           | Máximo de mp4 no cache       |
 | `REMUX_MAX_BYTES` | `2147483648`  | Tamanho máximo do cache (2 GB) |
 | `SUBS_MAX_FILES`  | `40`          | Máximo de `.vtt` no cache de legendas |
@@ -84,6 +86,20 @@ winget install Gyan.FFmpeg
 - Botão **Assistir** abre o player modal e inicia o streaming.
 - Enquanto o vídeo baixa, uma barra mostra o progresso do arquivo; mkv/avi
   mostram o progresso da conversão para mp4 com ETA.
+
+## Busca de releases
+
+- Dois provedores rodam em paralelo: **nyaa.si** (principal, com categorias) e
+  **Anime Tosho** (`animetosho.org`, agregador com magnet, seeds, tamanho e data).
+- Resultado é uma lista só: deduplicada por **info hash** (o mesmo release visto nos
+  dois aparece uma vez, ficando a versão do provedor de maior prioridade) e ordenada
+  por seeders, depois data.
+- Cada linha de outro provedor ganha um chip com a origem (`animetosho`).
+- `SEARCH_PROVIDERS=nyaa` desliga o segundo; `SEARCH_PROVIDERS=animetosho` testa o
+  reserva sozinho.
+- Se um provedor falhar, o outro responde e a resposta traz `errors` com o motivo.
+  Só dá erro quando os dois falham.
+- O Anime Tosho ignora a categoria do nyaa (Legendado/Raw): ele não tem esse filtro.
 
 ## Streaming e cache
 
@@ -164,6 +180,8 @@ anime-desk/
 │  ├─ anilist.js      # metadados, capas e home pelo AniList
 │  ├─ kitsu.js        # fonte reserva do catálogo
 │  ├─ nyaa.js         # scraping + normalização + cache
+│  ├─ animetosho.js   # segundo provedor de busca (magnet, seeds, data)
+│  ├─ search.js       # roda os provedores, deduplica por info hash, ordena
 │  ├─ ffmpeg.js       # descobre o binário do ffmpeg
 │  ├─ remux.js        # fila de conversão + cache em data/remux
 │  ├─ subtitles.js    # faixas do container -> WebVTT, cache em data/subs

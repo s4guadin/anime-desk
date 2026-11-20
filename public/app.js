@@ -98,8 +98,18 @@ function fmtBytes(n) {
   return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
-const SIZE_RE = /([\d.]+)\s*(B|KiB|MiB|GiB|TiB)/i;
-const SIZE_MULT = { b: 1, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4 };
+const SIZE_RE = /([\d.]+)\s*(B|KiB|MiB|GiB|TiB|KB|MB|GB|TB)/i;
+const SIZE_MULT = {
+  b: 1,
+  kib: 1024,
+  mib: 1024 ** 2,
+  gib: 1024 ** 3,
+  tib: 1024 ** 4,
+  kb: 1000,
+  mb: 1000 ** 2,
+  gb: 1000 ** 3,
+  tb: 1000 ** 4,
+};
 
 function sizeBytes(text) {
   const match = SIZE_RE.exec(String(text || ''));
@@ -1143,6 +1153,7 @@ function releaseHeading(item) {
 
 function releaseRow(item) {
   const chips = [];
+  if (item.source && item.source !== 'nyaa') chips.push(`<span class="chip src">${escapeHtml(item.source)}</span>`);
   if (item.meta.group) chips.push(`<span class="chip">${escapeHtml(item.meta.group)}</span>`);
   if (item.meta.resolution) chips.push(`<span class="chip res">${item.meta.resolution}</span>`);
   const episode = formatEpisode(item.meta);
