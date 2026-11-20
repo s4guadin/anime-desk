@@ -451,10 +451,10 @@ async function searchReleases(query) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha na busca');
 
-    state.releases = data.results.map((release) => ({
-      ...release,
-      meta: releaseMeta(release.title),
-    }));
+    state.releases = data.results
+      .map((release) => ({ ...release, meta: releaseMeta(release.title) }))
+      // Só episódio isolado: pack, batch ou release com intervalo fica fora.
+      .filter((release) => !release.meta.batch && !release.meta.range);
 
     if (state.anime) {
       if (!state.releases.length) {
@@ -712,38 +712,6 @@ function buildReleaseMaps() {
   return { composite, absolute };
 }
 
-/** Packs com intervalo explícito (`(01-51)`), que cobrem vários episódios. */
-function batchReleasesForSeason(season, number) {
-  const out = [];
-  for (const release of state.releases) {
-    const meta = release.meta;
-    if (!meta.range) continue;
-    if ((meta.season ?? 0) !== (season ?? 0)) continue;
-    if (number < meta.range[0] || number > meta.range[1]) continue;
-    out.push(release);
-  }
-  return out;
-}
-
-function batchReleasesForAbsolute(number) {
-  const offsets = state.anime?.seasonOffsets || {};
-  const out = [];
-
-  for (const release of state.releases) {
-    const meta = release.meta;
-    if (!meta.range) continue;
-
-    const absoluteStart = meta.season && offsets[meta.season]
-      ? offsets[meta.season] + meta.range[0] - 1
-      : meta.range[0];
-    const absoluteEnd = absoluteStart + (meta.range[1] - meta.range[0]);
-
-    if (number >= absoluteStart && number <= absoluteEnd) out.push(release);
-  }
-
-  return out;
-}
-
 /** Lista do TVmaze: temporada + episódio, a ordem da ficha da série. */
 function referenceFromTvmaze(maps) {
   const seasons = state.seasonTitles || {};
@@ -760,10 +728,7 @@ function referenceFromTvmaze(maps) {
         season,
         number,
         title,
-        releases: [
-          ...(maps.composite.get(`${season}:${number}`) || []),
-          ...batchReleasesForSeason(season, number),
-        ],
+        releases: maps.composite.get(`${season}:${number}`) || [],
       });
     }
   }
@@ -781,10 +746,7 @@ function referenceFromAnilist(maps) {
       season: null,
       number: ep.number,
       title: ep.title,
-      releases: [
-        ...(maps.absolute.get(ep.number) || []),
-        ...batchReleasesForAbsolute(ep.number),
-      ],
+      releases: maps.absolute.get(ep.number) || [],
     }))
     .sort((a, b) => a.number - b.number);
 }
@@ -1017,7 +979,11 @@ async function deepSearch(query) {
         const key = release.infoHash || `${release.id}:${release.title}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        state.releases.push({ ...release, meta: releaseMeta(release.title) });
+
+        const meta = releaseMeta(release.title);
+        if (meta.batch || meta.range) continue;
+
+        state.releases.push({ ...release, meta });
         added += 1;
       }
 

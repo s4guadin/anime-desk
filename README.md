@@ -70,7 +70,8 @@ winget install Gyan.FFmpeg
 - Clique num episódio: abre só os releases dele (`EP 12 · Nome do episódio`, fansub,
   resolução, tamanho, seeds, **Assistir**, link para o nyaa) e um **← Todos os
   episódios** para voltar.
-- Batches, packs e especiais ficam abaixo da grade, em **Batches e especiais**.
+- Filmes e especiais (release sem número de episódio) ficam abaixo da grade, em
+  **Filmes e especiais**. Packs e batches não aparecem em lugar nenhum.
 - Busca automática no nyaa usando o título romaji; o campo para editar o título
   aparece quando a busca é feita pela barra do topo.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
@@ -96,9 +97,10 @@ winget install Gyan.FFmpeg
 - **Busca por temporada**: depois da primeira leva, o cliente refaz a busca como
   `Título S2`, `S3`… para as temporadas vistas nos resultados, e junta o que faltava
   — é o que traz temporada antiga que a ordenação por seeds deixou de fora.
-- **Packs preenchem a grade**: release com intervalo (`(01-51)`) conta como
-  disponível para todos os episódios daquele intervalo; clicar no episódio lista o
-  pack junto dos episódios soltos.
+- **Só episódio isolado**: release com mais de um episódio fica fora da lista —
+  pack com intervalo (`(01-51)`), `Batch`, `Season 3 (Episodes 3,4,5,12)`. O filtro
+  vale nas duas telas: grade de episódios e lista corrida da busca. Filmes e
+  especiais (sem número de episódio) continuam em **Filmes e especiais**.
 - Resultado é uma lista só: deduplicada por **info hash** (o mesmo release visto nos
   dois aparece uma vez, ficando a versão do provedor de maior prioridade) e ordenada
   por seeders, depois data.
