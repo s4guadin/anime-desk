@@ -10,6 +10,7 @@ O vídeo é servido por WebTorrent direto no navegador.
 - Express
 - AniList GraphQL (capas, banners, notas, gêneros, sinopses)
 - Kitsu API como fonte reserva do catálogo quando o AniList limita por IP (429)
+- TVmaze para nomes de episódio por temporada (sem chave de API)
 - Cheerio (parse da listagem do nyaa)
 - WebTorrent (cliente BitTorrent com streaming)
 - ffmpeg (remux de mkv/avi para mp4 com cache em disco)
@@ -68,9 +69,9 @@ winget install Gyan.FFmpeg
 - Releases com episódio identificado aparecem pelo nome do episódio, não pelo nome
   do arquivo: `EP 1071 · Luffy's Peak - Attained! Gear Five`, com o título original
   do torrent em cinza embaixo.
-- Nomes vêm de duas fontes: `streamingEpisodes` do AniList (o que algum site de
-  streaming cadastrou) e, para as lacunas, o Kitsu consultado por número
-  (`/api/episodes/:id?numbers=`), com cache em disco de 30 dias.
+- Nomes vêm de três fontes, nesta ordem: **TVmaze** (temporada + episódio, o mesmo
+  recorte do tracker), **AniList** `streamingEpisodes` e **Kitsu** por número
+  (`/api/episodes/:id?numbers=`). Cada uma tem cache em disco de 30 dias.
 - Séries contínuas em que o tracker numera por temporada e a fonte numera a série
   inteira (One Piece S23E01) usam `season-offsets.json` na raiz; sem o mapa, as
   linhas dessas temporadas mostram o nome do release em vez de um nome errado.
@@ -133,6 +134,7 @@ winget install Gyan.FFmpeg
 | `GET /api/anime/:id` | metadados de um anime no AniList |
 | `GET /api/search?q=&c=1_2&page=1` | busca no nyaa, devolve magnet, seeds, tamanho |
 | `GET /api/episodes/:id?numbers=1,2,3` | nomes de episódio no Kitsu para os números pedidos |
+| `GET /api/episodes/:id/seasons` | nomes por temporada do TVmaze (`{"2":{"7":"…"}}`) |
 | `POST /api/open` | recebe `{ magnet }`, adiciona no WebTorrent, devolve `infoHash` |
 | `GET /api/status/:hash` | progresso, peers e lista de arquivos |
 | `GET /api/stream/:hash/:idx` | arquivo com suporte a `Range` (mp4/webm) |
@@ -160,6 +162,7 @@ anime-desk/
 │  ├─ remux.js        # fila de conversão + cache em data/remux
 │  ├─ subtitles.js    # faixas do container -> WebVTT, cache em data/subs
 │  ├─ episodes.js     # nomes de episódio no Kitsu por número, cache em data/episodes
+│  ├─ tvmaze.js       # nomes por temporada no TVmaze, cache em data/tvmaze
 │  ├─ offsets.js      # lê season-offsets.json (temporada -> episódio absoluto)
 │  └─ torrents.js     # registry WebTorrent, status, GC de 45min└─ public/
    ├─ index.html      # home, browse e modal do player
@@ -235,7 +238,9 @@ para servir mídia.
 - Cache em `%TEMP%\anime-desk-cache`; torrents ociosos por 45 min são destruídos.
 - O catálogo exibido é de responsabilidade de quem opera a instância. Torrents
   de anime licenciado continuam sujeitos às leis de direito autoral da região.
-- Nomes de episódio: o AniList só lista o que algum site de streaming cadastrou (One
-  Piece começa no 62), então o Kitsu completa por número. Temporadas de séries
-  contínuas precisam de `season-offsets.json`; sem ele a linha mostra o release.
-  Kitsu usa títulos em inglês.
+- Nomes de episódio: o TVmaze entra primeiro porque numera por temporada, igual ao
+  tracker (Black Clover S2E7 → "Beyond Tenacity"); ele não cobre tudo, então o
+  AniList e o Kitsu completam. Séries que o TVmaze catalogou por ano, como Naruto,
+  não casam com o recorte do tracker — nesses casos vale o número direto.
+  Temporadas de séries contínuas que nenhuma das três fontes recorta igual ainda
+  precisam de `season-offsets.json`; sem ele a linha mostra o release.

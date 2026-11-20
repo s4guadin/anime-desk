@@ -70,6 +70,8 @@ const state = {
   subsOpen: false,
   extraTitles: {},
   titlesAsked: new Set(),
+  seasonTitles: {},
+  seasonTitlesFor: null,
   episode: null,
   season: null,
   seasons: [],
@@ -325,6 +327,8 @@ function openAnime(item) {
   state.sort = 'episode';
   state.extraTitles = {};
   state.titlesAsked = new Set();
+  state.seasonTitles = {};
+  state.seasonTitlesFor = null;
   state.episode = null;
   state.season = null;
   state.seasons = [];
@@ -360,8 +364,27 @@ async function loadAnimeDetail(item) {
     state.anime = { ...item, ...data };
     renderAnimeHead(state.anime);
     renderCurrentView();
+    loadSeasonTitles(state.anime);
   } catch {
     /* sem detalhe: a lista fica com o nome do release */
+  }
+}
+
+/** Nomes por temporada (TVmaze): uma consulta por série, cache no servidor. */
+async function loadSeasonTitles(anime) {
+  if (!anime?.id || state.seasonTitlesFor === anime.id) return;
+  state.seasonTitlesFor = anime.id;
+
+  try {
+    const res = await fetch(`/api/episodes/${anime.id}/seasons`);
+    const data = await res.json();
+    if (!res.ok || !data.seasons) return;
+    if (state.anime?.id !== anime.id) return;
+
+    state.seasonTitles = data.seasons;
+    renderCurrentView();
+  } catch {
+    /* segue com o que o AniList e o Kitsu deram */
   }
 }
 
@@ -653,7 +676,7 @@ function renderSeasonTabs(seasons) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `season-tab${season === state.season ? ' active' : ''}`;
-    button.textContent = season ? `T${season}` : 'Especiais';
+    button.textContent = season ? `T${season}` : 'Sem temporada';
     button.addEventListener('click', () => {
       state.season = season;
       state.episode = null;
@@ -713,7 +736,7 @@ function renderEpisodeView() {
   const index = buildEpisodeIndex();
   const seasons = [...index.values()]
     .filter((bucket) => bucket.episodes.size)
-    .sort((a, b) => (a.season ?? 0) - (b.season ?? 0));
+    .sort((a, b) => (a.season ?? Infinity) - (b.season ?? Infinity));
 
   state.seasons = seasons;
 
@@ -731,7 +754,10 @@ function renderEpisodeView() {
 
   const known = seasons.map((bucket) => bucket.season ?? 0);
   if (state.season === null || !known.includes(state.season)) {
-    state.season = known[known.length - 1];
+    const numbered = seasons.filter((bucket) => bucket.season !== null);
+    state.season = numbered.length
+      ? numbered[numbered.length - 1].season
+      : (seasons[0].season ?? 0);
   }
 
   const bucket = seasons.find((b) => (b.season ?? 0) === state.season) || seasons[0];
@@ -844,9 +870,20 @@ function titleForAbsolute(number) {
   return state.extraTitles?.[number] || '';
 }
 
+function seasonTitleFor(meta) {
+  const season = meta.season ?? 0;
+  const map = state.seasonTitles?.[String(season)];
+  return map?.[String(meta.episode)] || '';
+}
+
 function episodeTitleFor(meta) {
   const anime = state.anime;
   if (!anime || meta.range || meta.episode === null) return '';
+
+  // TVmaze numera como o tracker (temporada + episódio): é o nome oficial.
+  const official = seasonTitleFor(meta);
+  if (official) return official;
+
   if (!seasonMappingKnown(meta)) return '';
 
   const absolute = absoluteEpisode(meta);
@@ -876,6 +913,7 @@ async function fetchMissingTitles() {
 
   const wanted = [];
   for (const release of state.releases) {
+    if (seasonTitleFor(release.meta)) continue;
     if (!seasonMappingKnown(release.meta)) continue;
     const absolute = absoluteEpisode(release.meta);
     if (!absolute || titleForAbsolute(absolute)) continue;

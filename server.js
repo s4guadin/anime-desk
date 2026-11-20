@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { search } from './src/nyaa.js';
 import { home as animeHome, animeById } from './src/catalog.js';
 import { lookupTitles } from './src/episodes.js';
+import { seasonTitles } from './src/tvmaze.js';
 import { ffmpegPath } from './src/ffmpeg.js';
 import * as remux from './src/remux.js';
 import * as subtitles from './src/subtitles.js';
@@ -100,6 +101,32 @@ app.get('/api/episodes/:id', async (req, res) => {
       numbers,
     );
     res.json({ titles });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+/**
+ * Nomes por temporada do TVmaze: `{ "2": { "7": "Beyond Tenacity" } }`.
+ * Cobre as séries de entrada única no AniList, onde o número do release é da
+ * temporada e a fonte numera a série inteira.
+ */
+app.get('/api/episodes/:id/seasons', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  try {
+    const anime = await animeById(id);
+    if (!anime) return res.status(404).json({ error: 'anime não encontrado' });
+
+    const seasons = await seasonTitles(id, [
+      anime.titleRomaji,
+      anime.titleEnglish,
+      anime.title,
+    ]);
+    res.json({ seasons });
   } catch (err) {
     res.status(502).json({ error: err.message });
   }
