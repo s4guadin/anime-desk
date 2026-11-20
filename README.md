@@ -50,18 +50,20 @@ winget install Gyan.FFmpeg
 - **Fileiras**: Em alta, Temporada atual, Populares, Aclamados, Descubra algo novo.
 - **Descubra algo novo** embaralha um pool de 150 animes a cada carregamento.
 - **Filtro por gênero** aplicado no cliente sobre todas as fileiras.
-- Clique em qualquer capa para abrir os releases daquele anime.
+- Clique em qualquer capa para abrir a grade de episódios daquele anime.
 
 ## Página do anime
 
 - Cabeçalho com capa, nota, ano, episódios, gêneros e sinopse.
-- Busca automática no nyaa usando o título romaji (editável).
-- Releases agrupados por **temporada** e separados em **Episódios**, **Batches** e
-  **Filmes e especiais** quando o título não indica temporada.
-- Episódios em **ordem crescente** dentro de cada temporada, com chip `EP 12`
-  (ou `01–12` para packs); a ordenação **Episódio** é o padrão.
-- Ainda dá para ordenar por seeds, tamanho ou data, e filtrar só episódios ou só
-  batches.
+- **Escolha seu episódio**: grade de cartões (`Ep. 1`, `Ep. 2`, …) com miniatura,
+  nome do episódio e o número de releases daquele episódio no canto. Abas `T2`,
+  `T3`… aparecem quando a busca traz mais de uma temporada.
+- Clique num episódio: abre só os releases dele (`EP 12 · Nome do episódio`, fansub,
+  resolução, tamanho, seeds, **Assistir**, link para o nyaa) e um **← Todos os
+  episódios** para voltar.
+- Batches, packs e especiais ficam abaixo da grade, em **Batches e especiais**.
+- Busca automática no nyaa usando o título romaji; o campo para editar o título
+  aparece quando a busca é feita pela barra do topo.
 - Cada release mostra fansub, resolução, tamanho, seeds e link para o nyaa.
 - Releases com episódio identificado aparecem pelo nome do episódio, não pelo nome
   do arquivo: `EP 1071 · Luffy's Peak - Attained! Gear Five`, com o título original
@@ -70,7 +72,8 @@ winget install Gyan.FFmpeg
   streaming cadastrou) e, para as lacunas, o Kitsu consultado por número
   (`/api/episodes/:id?numbers=`), com cache em disco de 30 dias.
 - Séries contínuas em que o tracker numera por temporada e a fonte numera a série
-  inteira (One Piece S23E01) usam `season-offsets.json` na raiz.
+  inteira (One Piece S23E01) usam `season-offsets.json` na raiz; sem o mapa, as
+  linhas dessas temporadas mostram o nome do release em vez de um nome errado.
 - Botão **Assistir** abre o player modal e inicia o streaming.
 - Enquanto o vídeo baixa, uma barra mostra o progresso do arquivo; mkv/avi
   mostram o progresso da conversão para mp4 com ETA.

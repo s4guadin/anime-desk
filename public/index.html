@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="/style.css?v=8" />
+  <link rel="stylesheet" href="/style.css?v=9" />
 </head>
 <body>
   <header class="topbar">
@@ -28,7 +28,27 @@
       <button id="back-btn" class="ghost back" type="button">← Voltar</button>
       <div id="anime-head" class="anime-head hidden"></div>
 
-      <div class="browse-tools">
+      <section id="episode-view" class="episode-view hidden">
+        <div class="episode-top">
+          <h3>Escolha seu episódio</h3>
+          <div id="season-tabs" class="season-tabs"></div>
+          <p id="episode-meta" class="episode-meta"></p>
+        </div>
+        <div id="episodes" class="episode-grid"></div>
+        <p id="episode-status" class="status"></p>
+        <div id="batch-block" class="batch-block hidden">
+          <h4>Batches e especiais</h4>
+          <div id="batch-list" class="releases"></div>
+        </div>
+      </section>
+
+      <section id="episode-detail" class="episode-detail hidden">
+        <button id="episodes-back" class="ghost back" type="button">← Todos os episódios</button>
+        <div id="episode-bar" class="episode-bar"></div>
+        <div id="episode-releases" class="releases"></div>
+      </section>
+
+      <div id="search-tools" class="browse-tools">
         <form id="browse-form" autocomplete="off">
           <input id="browse-q" placeholder="Título para buscar no nyaa" aria-label="Título no nyaa" />
           <select id="browse-cat" aria-label="Categoria">
@@ -82,6 +102,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

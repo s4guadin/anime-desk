@@ -15,6 +15,18 @@ const els = {
   filters: $('#filters'),
   releaseStatus: $('#release-status'),
   releases: $('#releases'),
+  searchTools: $('#search-tools'),
+  episodeView: $('#episode-view'),
+  episodes: $('#episodes'),
+  seasonTabs: $('#season-tabs'),
+  episodeMeta: $('#episode-meta'),
+  episodeStatus: $('#episode-status'),
+  batchBlock: $('#batch-block'),
+  batchList: $('#batch-list'),
+  episodeDetail: $('#episode-detail'),
+  episodeBar: $('#episode-bar'),
+  episodeReleases: $('#episode-releases'),
+  episodesBack: $('#episodes-back'),
   player: $('#player'),
   playerTitle: $('#player-title'),
   playerMeta: $('#player-meta'),
@@ -58,6 +70,9 @@ const state = {
   subsOpen: false,
   extraTitles: {},
   titlesAsked: new Set(),
+  episode: null,
+  season: null,
+  seasons: [],
   currentPlay: null,
   canRemux: false,
 };
@@ -310,12 +325,26 @@ function openAnime(item) {
   state.sort = 'episode';
   state.extraTitles = {};
   state.titlesAsked = new Set();
+  state.episode = null;
+  state.season = null;
+  state.seasons = [];
   showView('browse');
+  renderBrowseMode();
   renderAnimeHead(item);
   updateToolbar();
   els.browseQ.value = item.titleRomaji || item.title;
   loadAnimeDetail(item);
   searchReleases(els.browseQ.value);
+}
+
+/** Modo anime mostra a grade de episódios; modo busca mostra a lista corrida. */
+function renderBrowseMode() {
+  const isAnime = Boolean(state.anime);
+  els.searchTools.classList.toggle('hidden', isAnime);
+  els.episodeView.classList.toggle('hidden', !isAnime);
+  els.episodeDetail.classList.add('hidden');
+  els.releaseStatus.textContent = '';
+  els.releases.innerHTML = '';
 }
 
 /** Busca o detalhe no AniList: nomes de episódio, contagem e temporada. */
@@ -330,7 +359,7 @@ async function loadAnimeDetail(item) {
 
     state.anime = { ...item, ...data };
     renderAnimeHead(state.anime);
-    renderReleases();
+    renderCurrentView();
   } catch {
     /* sem detalhe: a lista fica com o nome do release */
   }
@@ -369,7 +398,8 @@ async function searchReleases(query) {
   if (!query) return;
 
   state.query = query;
-  els.releaseStatus.textContent = 'Buscando releases no nyaa…';
+  els.releaseStatus.textContent = state.anime ? '' : 'Buscando releases no nyaa…';
+  els.episodeStatus.textContent = state.anime ? 'Buscando releases no nyaa…' : '';
   els.releases.innerHTML = '';
 
   try {
@@ -383,13 +413,23 @@ async function searchReleases(query) {
       meta: releaseMeta(release.title),
     }));
 
+    if (state.anime) {
+      if (!state.releases.length) {
+        els.episodeStatus.textContent =
+          'Nenhum release encontrado. Tente outro título ou outra categoria no campo acima.';
+      }
+      renderCurrentView();
+      return;
+    }
+
     els.releaseStatus.textContent = state.releases.length
       ? `${state.releases.length} releases encontrados para "${query}"`
       : 'Nenhum release encontrado. Tente outro título ou outra categoria.';
     renderReleases();
   } catch (err) {
     state.releases = [];
-    els.releaseStatus.textContent = `Erro: ${err.message}`;
+    if (state.anime) els.episodeStatus.textContent = `Erro: ${err.message}`;
+    else els.releaseStatus.textContent = `Erro: ${err.message}`;
   }
 }
 
@@ -555,8 +595,184 @@ function renderReleases() {
     group.items.sort(sorter(state.sort));
     els.releases.appendChild(releaseSection(`${group.label} (${group.items.length})`, group.items));
   }
+}
 
-  fetchMissingTitles();
+/* ---------- episódios ---------- */
+
+function renderCurrentView() {
+  if (state.anime) {
+    if (state.episode) renderEpisodeDetail();
+    else renderEpisodeView();
+    fetchMissingTitles();
+    return;
+  }
+  renderReleases();
+}
+
+function buildEpisodeIndex() {
+  const seasons = new Map();
+
+  for (const release of state.releases) {
+    const meta = release.meta;
+    const key = meta.season ?? 0;
+    let bucket = seasons.get(key);
+    if (!bucket) {
+      bucket = { season: meta.season, episodes: new Map(), extras: [] };
+      seasons.set(key, bucket);
+    }
+
+    if (meta.batch || meta.range || meta.episode === null) {
+      bucket.extras.push(release);
+      continue;
+    }
+
+    let entry = bucket.episodes.get(meta.episode);
+    if (!entry) {
+      entry = { number: meta.episode, releases: [] };
+      bucket.episodes.set(meta.episode, entry);
+    }
+    entry.releases.push(release);
+  }
+
+  return seasons;
+}
+
+function episodeThumb(season, number) {
+  const absolute = absoluteEpisode({ season, episode: number, range: null });
+  const list = state.anime?.episodeTitles || [];
+  const hit = list.find((ep) => ep.number === absolute && ep.thumbnail);
+  return hit?.thumbnail || state.anime?.cover || '';
+}
+
+function renderSeasonTabs(seasons) {
+  els.seasonTabs.innerHTML = '';
+  if (seasons.length < 2) return;
+
+  for (const bucket of seasons) {
+    const season = bucket.season ?? 0;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `season-tab${season === state.season ? ' active' : ''}`;
+    button.textContent = season ? `T${season}` : 'Especiais';
+    button.addEventListener('click', () => {
+      state.season = season;
+      state.episode = null;
+      renderEpisodeView();
+    });
+    els.seasonTabs.appendChild(button);
+  }
+}
+
+function renderEpisodeCards(bucket) {
+  els.episodes.innerHTML = '';
+  const numbers = [...bucket.episodes.keys()].sort((a, b) => a - b);
+
+  for (const number of numbers) {
+    const entry = bucket.episodes.get(number);
+    const title = episodeTitleFor({ season: bucket.season, episode: number, range: null });
+    const thumb = episodeThumb(bucket.season, number);
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'ep-card';
+    card.innerHTML = `
+      <span class="ep-thumb" style="background-image:url('${thumb}')">
+        <span class="ep-play">▶</span>
+        ${entry.releases.length > 1 ? `<span class="ep-count">${entry.releases.length}</span>` : ''}
+      </span>
+      <span class="ep-label">Ep. ${number}</span>
+      ${title ? `<span class="ep-title">${escapeHtml(title)}</span>` : ''}`;
+    card.addEventListener('click', () => {
+      state.episode = { season: bucket.season, number };
+      renderEpisodeDetail();
+    });
+    els.episodes.appendChild(card);
+  }
+}
+
+function renderExtras(releases) {
+  els.batchList.innerHTML = '';
+  if (!releases.length) {
+    els.batchBlock.classList.add('hidden');
+    return;
+  }
+
+  for (const item of releases.slice().sort(sorter('date'))) {
+    els.batchList.appendChild(releaseRow(item));
+  }
+  els.batchBlock.classList.remove('hidden');
+}
+
+function renderEpisodeView() {
+  if (!state.anime) return;
+
+  els.episodeDetail.classList.add('hidden');
+  els.episodeView.classList.remove('hidden');
+  els.episodeStatus.textContent = state.releases.length ? '' : 'Buscando releases no nyaa…';
+
+  const index = buildEpisodeIndex();
+  const seasons = [...index.values()]
+    .filter((bucket) => bucket.episodes.size)
+    .sort((a, b) => (a.season ?? 0) - (b.season ?? 0));
+
+  state.seasons = seasons;
+
+  if (!seasons.length) {
+    els.seasonTabs.innerHTML = '';
+    els.episodes.innerHTML = '';
+    els.episodeMeta.textContent = '';
+    if (state.releases.length) {
+      els.episodeStatus.textContent =
+        'Nenhum episódio listado nos releases. Os pacotes estão abaixo.';
+    }
+    renderExtras([...index.values()].flatMap((bucket) => bucket.extras));
+    return;
+  }
+
+  const known = seasons.map((bucket) => bucket.season ?? 0);
+  if (state.season === null || !known.includes(state.season)) {
+    state.season = known[known.length - 1];
+  }
+
+  const bucket = seasons.find((b) => (b.season ?? 0) === state.season) || seasons[0];
+  const count = bucket.episodes.size;
+
+  els.episodeMeta.textContent = [
+    seasons.length > 1 ? `Temporada ${bucket.season}` : '',
+    state.anime.episodes ? `${state.anime.episodes} episódios` : '',
+    `${count} disponíveis`,
+  ].filter(Boolean).join(' · ');
+
+  renderSeasonTabs(seasons);
+  renderEpisodeCards(bucket);
+  renderExtras(seasons.flatMap((b) => b.extras));
+}
+
+function renderEpisodeDetail() {
+  if (!state.anime || !state.episode) return;
+
+  const { number, season } = state.episode;
+  const index = buildEpisodeIndex();
+  const bucket = [...index.values()].find((b) => (b.season ?? 0) === (season ?? 0));
+  const entry = bucket?.episodes.get(number);
+  const releases = entry ? entry.releases.slice().sort(sorter('seeders')) : [];
+
+  els.episodeView.classList.add('hidden');
+  els.episodeDetail.classList.remove('hidden');
+  els.episodeReleases.innerHTML = '';
+
+  els.episodeBar.innerHTML = `
+    <div class="episode-bar-text">
+      <h3>EP ${number}</h3>
+      <p class="muted">${season ? `Temporada ${season} · ` : ''}${releases.length} release(s)</p>
+    </div>`;
+
+  if (!releases.length) {
+    els.episodeReleases.innerHTML = '<p class="status">Nenhum release deste episódio.</p>';
+    return;
+  }
+
+  for (const item of releases) els.episodeReleases.appendChild(releaseRow(item));
 }
 
 function sorter(kind) {
@@ -596,6 +812,21 @@ function hasOffset(meta) {
   return Boolean(meta.season && offsets[meta.season]);
 }
 
+/**
+ * Temporada > 1 num anime de série longa (entrada única no AniList, tipo One
+ * Piece/Black Clover): o número do release não é o número do episódio. Sem mapa
+ * em `season-offsets.json`, não dá para casar nome — melhor mostrar o release.
+ */
+function seasonMappingKnown(meta) {
+  const anime = state.anime;
+  if (!anime) return false;
+  if (hasOffset(meta)) return true;
+  if (!meta.season || meta.season <= 1) return true;
+
+  const total = anime.episodes;
+  return Boolean(total && total <= 40);
+}
+
 /** Número absoluto do episódio na série: temporada + offset quando existe. */
 function absoluteEpisode(meta) {
   if (meta.range || meta.episode === null) return null;
@@ -616,6 +847,7 @@ function titleForAbsolute(number) {
 function episodeTitleFor(meta) {
   const anime = state.anime;
   if (!anime || meta.range || meta.episode === null) return '';
+  if (!seasonMappingKnown(meta)) return '';
 
   const absolute = absoluteEpisode(meta);
   if (absolute === null) return '';
@@ -644,6 +876,7 @@ async function fetchMissingTitles() {
 
   const wanted = [];
   for (const release of state.releases) {
+    if (!seasonMappingKnown(release.meta)) continue;
     const absolute = absoluteEpisode(release.meta);
     if (!absolute || titleForAbsolute(absolute)) continue;
     if (state.titlesAsked.has(absolute)) continue;
@@ -663,7 +896,7 @@ async function fetchMissingTitles() {
     if (state.anime?.id !== anime.id) return;
 
     Object.assign(state.extraTitles, data.titles);
-    renderReleases();
+    renderCurrentView();
   } catch {
     /* sem nomes: a linha segue com o título do release */
   }
@@ -1216,7 +1449,10 @@ els.searchForm.addEventListener('submit', (event) => {
   if (!query) return;
 
   state.anime = null;
+  state.episode = null;
+  state.season = null;
   showView('browse');
+  renderBrowseMode();
   renderAnimeHead(null);
   els.browseQ.value = query;
   searchReleases(query);
@@ -1251,7 +1487,14 @@ els.filters.addEventListener('click', (event) => {
 
 els.backBtn.addEventListener('click', () => {
   state.anime = null;
+  state.episode = null;
+  state.season = null;
   showView('home');
+});
+
+els.episodesBack.addEventListener('click', () => {
+  state.episode = null;
+  renderEpisodeView();
 });
 
 els.logo.addEventListener('click', loadHome);
