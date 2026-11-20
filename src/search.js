@@ -13,6 +13,8 @@ import * as animetosho from './animetosho.js';
 
 const PROVIDERS = { nyaa, animetosho };
 const DEFAULT = 'nyaa,animetosho';
+const MAX_PAGES = 6;
+const SHORT_PAGE = 20;
 
 export function enabledProviders() {
   const raw = String(process.env.SEARCH_PROVIDERS || DEFAULT);
@@ -20,6 +22,23 @@ export function enabledProviders() {
     .split(',')
     .map((name) => name.trim().toLowerCase())
     .filter((name) => PROVIDERS[name]);
+}
+
+/** Percorre as páginas do provedor até o limite ou até uma página curta. */
+async function runProvider(name, q, options) {
+  const pages = Math.min(MAX_PAGES, Math.max(1, Number(options.pages) || 1));
+  const first = Math.max(1, Number(options.page) || 1);
+  const collected = [];
+
+  for (let index = 0; index < pages; index += 1) {
+    const page = first + index;
+    const out = await PROVIDERS[name].search(q, { ...options, page });
+    const results = Array.isArray(out?.results) ? out.results : [];
+    collected.push(...results);
+    if (results.length < SHORT_PAGE) break;
+  }
+
+  return collected;
 }
 
 /** btih em base32 ou hex -> hex minúsculo, 40 caracteres. */
@@ -50,7 +69,7 @@ export async function search(q, options = {}) {
   if (!names.length) throw new Error('nenhum provedor de busca habilitado');
 
   const settled = await Promise.allSettled(
-    names.map((name) => PROVIDERS[name].search(q, options)),
+    names.map((name) => runProvider(name, q, options)),
   );
 
   const seen = new Set();
@@ -65,7 +84,7 @@ export async function search(q, options = {}) {
       return;
     }
 
-    for (const item of outcome.value?.results || []) {
+    for (const item of outcome.value || []) {
       const hash = infoHashOf(item.magnet);
       const key = hash || `${name}:${item.id}:${item.title}`;
       if (seen.has(key)) continue;
@@ -82,6 +101,7 @@ export async function search(q, options = {}) {
   return {
     query: q,
     page: options.page || 1,
+    pages: Math.min(MAX_PAGES, Math.max(1, Number(options.pages) || 1)),
     category: options.category || '1_2',
     providers: names,
     errors,

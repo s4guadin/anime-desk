@@ -91,6 +91,14 @@ winget install Gyan.FFmpeg
 
 - Dois provedores rodam em paralelo: **nyaa.si** (principal, com categorias) e
   **Anime Tosho** (`animetosho.org`, agregador com magnet, seeds, tamanho e data).
+- **Paginação**: com um anime aberto a busca pede 3 páginas de cada provedor (~450
+  resultados); o botão **Buscar mais** sobe até 6 páginas por provedor.
+- **Busca por temporada**: depois da primeira leva, o cliente refaz a busca como
+  `Título S2`, `S3`… para as temporadas vistas nos resultados, e junta o que faltava
+  — é o que traz temporada antiga que a ordenação por seeds deixou de fora.
+- **Packs preenchem a grade**: release com intervalo (`(01-51)`) conta como
+  disponível para todos os episódios daquele intervalo; clicar no episódio lista o
+  pack junto dos episódios soltos.
 - Resultado é uma lista só: deduplicada por **info hash** (o mesmo release visto nos
   dois aparece uma vez, ficando a versão do provedor de maior prioridade) e ordenada
   por seeders, depois data.
@@ -141,10 +149,14 @@ winget install Gyan.FFmpeg
   por temporada e a fonte numera a série inteira:
 
 ```json
-{ "21": { "23": 1071 } }
+{
+  "21": { "23": 1071 },
+  "97940": { "2": 52, "3": 103, "4": 154 }
+}
 ```
 
-  Lê: AniList id 21, temporada 23 do tracker começa no episódio absoluto 1071. Sem a
+  Lê: AniList id 21, temporada 23 do tracker começa no episódio absoluto 1071;
+  Black Clover (97940) temporada 2 começa no 52, a 3 no 103, a 4 no 154. Sem a
   entrada, o código tenta a numeração direta e, se a lista vier em numeração absoluta
   (`Episódio 13` numa temporada de 12), aplica o deslocamento pelo tamanho da lista.
   Se nada casar, a linha volta a mostrar o nome do release.

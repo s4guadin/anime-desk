@@ -139,6 +139,7 @@ app.get('/api/search', async (req, res) => {
   try {
     const data = await search(q, {
       page: Math.max(1, Number(req.query.page) || 1),
+      pages: Math.min(6, Math.max(1, Number(req.query.pages) || 1)),
       category: String(req.query.c || '1_2'),
     });
     res.json(data);

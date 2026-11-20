@@ -75,6 +75,8 @@ const state = {
   episode: null,
   season: null,
   seasons: [],
+  pages: 1,
+  deepDone: null,
   currentPlay: null,
   canRemux: false,
 };
@@ -342,6 +344,8 @@ function openAnime(item) {
   state.episode = null;
   state.season = null;
   state.seasons = [];
+  state.pages = 3;
+  state.deepDone = null;
   showView('browse');
   renderBrowseMode();
   renderAnimeHead(item);
@@ -431,12 +435,18 @@ async function searchReleases(query) {
   if (!query) return;
 
   state.query = query;
-  els.releaseStatus.textContent = state.anime ? '' : 'Buscando releases no nyaa…';
-  els.episodeStatus.textContent = state.anime ? 'Buscando releases no nyaa…' : '';
+  els.releaseStatus.textContent = state.anime ? '' : 'Buscando releases…';
+  els.episodeStatus.textContent = state.anime
+    ? `Buscando releases em ${state.pages} página(s) por provedor…`
+    : '';
   els.releases.innerHTML = '';
 
   try {
-    const params = new URLSearchParams({ q: query, c: state.category });
+    const params = new URLSearchParams({
+      q: query,
+      c: state.category,
+      pages: String(state.anime ? state.pages : 1),
+    });
     const res = await fetch(`/api/search?${params}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha na busca');
@@ -452,6 +462,7 @@ async function searchReleases(query) {
           'Nenhum release encontrado. Tente outro título ou outra categoria no campo acima.';
       }
       renderCurrentView();
+      deepSearch(query);
       return;
     }
 
@@ -701,6 +712,38 @@ function buildReleaseMaps() {
   return { composite, absolute };
 }
 
+/** Packs com intervalo explícito (`(01-51)`), que cobrem vários episódios. */
+function batchReleasesForSeason(season, number) {
+  const out = [];
+  for (const release of state.releases) {
+    const meta = release.meta;
+    if (!meta.range) continue;
+    if ((meta.season ?? 0) !== (season ?? 0)) continue;
+    if (number < meta.range[0] || number > meta.range[1]) continue;
+    out.push(release);
+  }
+  return out;
+}
+
+function batchReleasesForAbsolute(number) {
+  const offsets = state.anime?.seasonOffsets || {};
+  const out = [];
+
+  for (const release of state.releases) {
+    const meta = release.meta;
+    if (!meta.range) continue;
+
+    const absoluteStart = meta.season && offsets[meta.season]
+      ? offsets[meta.season] + meta.range[0] - 1
+      : meta.range[0];
+    const absoluteEnd = absoluteStart + (meta.range[1] - meta.range[0]);
+
+    if (number >= absoluteStart && number <= absoluteEnd) out.push(release);
+  }
+
+  return out;
+}
+
 /** Lista do TVmaze: temporada + episódio, a ordem da ficha da série. */
 function referenceFromTvmaze(maps) {
   const seasons = state.seasonTitles || {};
@@ -717,7 +760,10 @@ function referenceFromTvmaze(maps) {
         season,
         number,
         title,
-        releases: maps.composite.get(`${season}:${number}`) || [],
+        releases: [
+          ...(maps.composite.get(`${season}:${number}`) || []),
+          ...batchReleasesForSeason(season, number),
+        ],
       });
     }
   }
@@ -735,7 +781,10 @@ function referenceFromAnilist(maps) {
       season: null,
       number: ep.number,
       title: ep.title,
-      releases: maps.absolute.get(ep.number) || [],
+      releases: [
+        ...(maps.absolute.get(ep.number) || []),
+        ...batchReleasesForAbsolute(ep.number),
+      ],
     }))
     .sort((a, b) => a.number - b.number);
 }
@@ -926,6 +975,82 @@ function renderReferenceView(reference, extras) {
   renderSeasonTabs(groups);
   renderReferenceCards(group, reference.mode);
   renderExtras(extras);
+  renderGapButton(reference);
+}
+
+/** Episódio sem release na busca: oferece varrer mais páginas dos provedores. */
+/**
+ * Série com várias temporadas: uma busca por título devolve o que o tracker
+ * ordenou por seeds, então temporadas antigas ficam de fora. Aqui é feita uma
+ * busca por `Título S2`, `S3`…, juntando o que faltar.
+ */
+async function deepSearch(query) {
+  if (!state.anime || !query) return;
+  if (state.deepDone === state.anime.id) return;
+  state.deepDone = state.anime.id;
+
+  const seasons = new Set();
+  for (const release of state.releases) {
+    if (release.meta.season) seasons.add(release.meta.season);
+  }
+
+  const targets = [...seasons].sort((a, b) => a - b).filter((season) => season > 1).slice(0, 4);
+  if (!targets.length) return;
+
+  const seen = new Set(state.releases.map((release) => (
+    release.infoHash || `${release.id}:${release.title}`
+  )));
+
+  for (const season of targets) {
+    try {
+      const params = new URLSearchParams({
+        q: `${query} S${season}`,
+        c: state.category,
+        pages: '2',
+      });
+      const res = await fetch(`/api/search?${params}`);
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.results)) continue;
+
+      let added = 0;
+      for (const release of data.results) {
+        const key = release.infoHash || `${release.id}:${release.title}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        state.releases.push({ ...release, meta: releaseMeta(release.title) });
+        added += 1;
+      }
+
+      if (added && state.anime) renderCurrentView();
+    } catch {
+      /* temporada sem resultado ou provedor fora */
+    }
+  }
+}
+
+function renderGapButton(reference) {
+  if (!els.episodeStatus) return;
+
+  const missing = reference.entries.filter((entry) => !entry.releases.length).length;
+  els.episodeStatus.textContent = missing
+    ? `${missing} episódio(s) da lista oficial sem release na busca. `
+    : '';
+
+  if (!missing) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost';
+  const max = 6;
+  button.textContent = state.pages >= max
+    ? `Limite de ${max} páginas`
+    : `Buscar mais (${state.pages} páginas usadas)`;
+  button.disabled = state.pages >= max;
+  button.addEventListener('click', () => {
+    state.pages = Math.min(max, state.pages + 2);
+    searchReleases(state.query);
+  });
+  els.episodeStatus.appendChild(button);
 }
 
 /** Sem referência: a grade nasce dos próprios releases. */
@@ -967,6 +1092,24 @@ function renderTrackedView(index, extras) {
   renderExtras(extras);
 }
 
+/** Número absoluto -> temporada/episódio do tracker, quando o mapa existe. */
+function localizeEpisode(number, season) {
+  if (season !== null && season !== undefined) return { season, number };
+
+  const offsets = state.anime?.seasonOffsets || {};
+  const entries = Object.entries(offsets)
+    .map(([key, start]) => ({ season: Number(key), start: Number(start) }))
+    .sort((a, b) => a.start - b.start);
+
+  let hit = null;
+  for (const entry of entries) {
+    if (number >= entry.start) hit = entry;
+  }
+
+  if (!hit) return { season: null, number };
+  return { season: hit.season, number: number - hit.start + 1 };
+}
+
 function renderEpisodeDetail() {
   if (!state.anime || !state.episode) return;
 
@@ -983,15 +1126,20 @@ function renderEpisodeDetail() {
   }
 
   const releases = list.slice().sort(sorter('seeders'));
+  const local = localizeEpisode(number, season ?? null);
 
   els.episodeView.classList.add('hidden');
   els.episodeDetail.classList.remove('hidden');
   els.episodeReleases.innerHTML = '';
 
+  const localText = local.season
+    ? `Temporada ${local.season} · ep. ${local.number} no tracker`
+    : '';
+
   els.episodeBar.innerHTML = `
     <div class="episode-bar-text">
       <h3>EP ${number}${title ? ` · ${escapeHtml(title)}` : ''}</h3>
-      <p class="muted">${season ? `Temporada ${season} · ` : ''}${releases.length} release(s)</p>
+      <p class="muted">${[localText, `${releases.length} release(s)`].filter(Boolean).join(' · ')}</p>
     </div>`;
 
   if (!releases.length) {
@@ -1691,6 +1839,7 @@ els.searchForm.addEventListener('submit', (event) => {
   state.anime = null;
   state.episode = null;
   state.season = null;
+  state.pages = 1;
   showView('browse');
   renderBrowseMode();
   renderAnimeHead(null);
