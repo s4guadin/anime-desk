@@ -856,6 +856,28 @@ function groupReference(entries) {
   return [...groups.values()].sort((a, b) => (a.season ?? Infinity) - (b.season ?? Infinity));
 }
 
+function pickBestRelease(releases) {
+  if (!Array.isArray(releases) || !releases.length) return null;
+
+  return releases
+    .slice()
+    .sort((a, b) => (b.seeders - a.seeders) || (sizeBytes(a.size) - sizeBytes(b.size)))[0];
+}
+
+/** Clique no episódio: abre o player no melhor release e deixa a lista atrás. */
+function playEpisode(season, number, title, releases) {
+  state.episode = { season, number, title, releases };
+  renderEpisodeDetail();
+
+  const best = pickBestRelease(releases);
+  if (!best) {
+    els.episodeStatus.textContent = 'Nenhum release deste episódio ainda.';
+    return;
+  }
+
+  startPlay(best);
+}
+
 function renderReferenceCards(group, mode) {
   els.episodes.innerHTML = '';
 
@@ -878,13 +900,7 @@ function renderReferenceCards(group, mode) {
       ${title ? `<span class="ep-title">${escapeHtml(title)}</span>` : ''}`;
 
     card.addEventListener('click', () => {
-      state.episode = {
-        season,
-        number: entry.number,
-        title,
-        releases: entry.releases,
-      };
-      renderEpisodeDetail();
+      playEpisode(season, entry.number, title, entry.releases);
     });
 
     els.episodes.appendChild(card);
@@ -930,8 +946,7 @@ function renderEpisodeCards(bucket) {
       <span class="ep-label">Ep. ${number}</span>
       ${title ? `<span class="ep-title">${escapeHtml(title)}</span>` : ''}`;
     card.addEventListener('click', () => {
-      state.episode = { season: bucket.season, number };
-      renderEpisodeDetail();
+      playEpisode(bucket.season, number, title, entry.releases);
     });
     els.episodes.appendChild(card);
   }

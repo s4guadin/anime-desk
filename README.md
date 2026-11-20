@@ -70,6 +70,9 @@ winget install Gyan.FFmpeg
   desabilitados). Quando os releases usam outra numeração (temporada do tracker em
   série contínua), vale o `season-offsets.json`; sem referência que cubra os
   releases, a grade volta a ser montada a partir deles.
+- **Clique no episódio abre o player direto**, no release com mais seeds daquele
+  episódio (empate: o arquivo menor). A lista completa de releases do episódio fica
+  atrás do modal — feche o player para trocar de fansub/resolução.
 - Clique num episódio: abre só os releases dele (`EP 12 · Nome do episódio`, fansub,
   resolução, tamanho, seeds, **Assistir**, link para o nyaa) e um **← Todos os
   episódios** para voltar.
