@@ -457,6 +457,19 @@ main {
   box-shadow: 0 8px 22px rgba(124, 92, 255, 0.16);
 }
 
+.ep-card.empty {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.ep-card.empty:hover {
+  transform: none;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+.ep-card.empty .ep-play { display: none; }
+
 .ep-thumb {
   position: relative;
   display: block;

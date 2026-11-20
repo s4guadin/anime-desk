@@ -59,6 +59,12 @@ winget install Gyan.FFmpeg
 - **Escolha seu episódio**: grade de cartões (`Ep. 1`, `Ep. 2`, …) com miniatura,
   nome do episódio e o número de releases daquele episódio no canto. Abas `T2`,
   `T3`… aparecem quando a busca traz mais de uma temporada.
+- A **ordem é a da ficha oficial**, não a ordem em que o nyaa devolveu: o TVmaze
+  fornece temporada + episódio e o AniList a lista da série; a grade mostra todos os
+  episódios dessa lista, inclusive os que ainda não têm release (esmaecidos e
+  desabilitados). Quando os releases usam outra numeração (temporada do tracker em
+  série contínua), vale o `season-offsets.json`; sem referência que cubra os
+  releases, a grade volta a ser montada a partir deles.
 - Clique num episódio: abre só os releases dele (`EP 12 · Nome do episódio`, fansub,
   resolução, tamanho, seeds, **Assistir**, link para o nyaa) e um **← Todos os
   episódios** para voltar.

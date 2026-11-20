@@ -661,24 +661,171 @@ function buildEpisodeIndex() {
 }
 
 function episodeThumb(season, number) {
-  const absolute = absoluteEpisode({ season, episode: number, range: null });
+  const absolute = season === null || season === undefined
+    ? number
+    : absoluteEpisode({ season, episode: number, range: null });
   const list = state.anime?.episodeTitles || [];
   const hit = list.find((ep) => ep.number === absolute && ep.thumbnail);
   return hit?.thumbnail || state.anime?.cover || '';
 }
 
-function renderSeasonTabs(seasons) {
-  els.seasonTabs.innerHTML = '';
-  if (seasons.length < 2) return;
+/** Índices de release por (temporada:episódio) e por número absoluto. */
+function buildReleaseMaps() {
+  const composite = new Map();
+  const absolute = new Map();
 
-  for (const bucket of seasons) {
-    const season = bucket.season ?? 0;
+  for (const release of state.releases) {
+    const meta = release.meta;
+    if (meta.range || meta.episode === null) continue;
+
+    const key = `${meta.season ?? 0}:${meta.episode}`;
+    if (!composite.has(key)) composite.set(key, []);
+    composite.get(key).push(release);
+
+    const abs = absoluteEpisode(meta);
+    if (abs === null) continue;
+    if (!absolute.has(abs)) absolute.set(abs, []);
+    absolute.get(abs).push(release);
+  }
+
+  return { composite, absolute };
+}
+
+/** Lista do TVmaze: temporada + episódio, a ordem da ficha da série. */
+function referenceFromTvmaze(maps) {
+  const seasons = state.seasonTitles || {};
+  const entries = [];
+
+  for (const [seasonKey, map] of Object.entries(seasons)) {
+    const season = Number(seasonKey);
+    if (!Number.isInteger(season) || season < 1) continue;
+
+    for (const [numberKey, title] of Object.entries(map)) {
+      const number = Number(numberKey);
+      if (!Number.isInteger(number) || number < 1) continue;
+      entries.push({
+        season,
+        number,
+        title,
+        releases: maps.composite.get(`${season}:${number}`) || [],
+      });
+    }
+  }
+
+  entries.sort((a, b) => a.season - b.season || a.number - b.number);
+  return entries;
+}
+
+/** Lista do AniList: numeração absoluta da série. */
+function referenceFromAnilist(maps) {
+  const list = state.anime?.episodeTitles || [];
+
+  return list
+    .map((ep) => ({
+      season: null,
+      number: ep.number,
+      title: ep.title,
+      releases: maps.absolute.get(ep.number) || [],
+    }))
+    .sort((a, b) => a.number - b.number);
+}
+
+/** Fração dos releases que cai dentro da lista de referência. */
+function referenceCoverage(entries, mode) {
+  const keys = new Set(entries.map((entry) => (
+    mode === 'season' ? `${entry.season}:${entry.number}` : entry.number
+  )));
+
+  let matched = 0;
+  let total = 0;
+
+  for (const release of state.releases) {
+    const meta = release.meta;
+    if (meta.range || meta.episode === null) continue;
+    total += 1;
+
+    const key = mode === 'season'
+      ? `${meta.season ?? 0}:${meta.episode}`
+      : absoluteEpisode(meta);
+    if (keys.has(key)) matched += 1;
+  }
+
+  return total ? matched / total : 0;
+}
+
+function chooseReference(maps) {
+  const tvmaze = referenceFromTvmaze(maps);
+  if (tvmaze.length && referenceCoverage(tvmaze, 'season') >= 0.5) {
+    return { entries: tvmaze, mode: 'season', source: 'tvmaze' };
+  }
+
+  const anilist = referenceFromAnilist(maps);
+  if (anilist.length && referenceCoverage(anilist, 'number') >= 0.5) {
+    return { entries: anilist, mode: 'number', source: 'anilist' };
+  }
+
+  return null;
+}
+
+function groupReference(entries) {
+  const groups = new Map();
+
+  for (const entry of entries) {
+    const key = entry.season ?? 'none';
+    if (!groups.has(key)) groups.set(key, { season: entry.season ?? null, entries: [] });
+    groups.get(key).entries.push(entry);
+  }
+
+  return [...groups.values()].sort((a, b) => (a.season ?? Infinity) - (b.season ?? Infinity));
+}
+
+function renderReferenceCards(group, mode) {
+  els.episodes.innerHTML = '';
+
+  for (const entry of group.entries) {
+    const season = mode === 'season' ? entry.season : null;
+    const title = entry.title || episodeTitleFor({ season, episode: entry.number, range: null });
+    const thumb = episodeThumb(season, entry.number);
+    const available = entry.releases.length > 0;
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `ep-card${available ? '' : ' empty'}`;
+    card.disabled = !available;
+    card.innerHTML = `
+      <span class="ep-thumb" style="background-image:url('${thumb}')">
+        <span class="ep-play">▶</span>
+        ${entry.releases.length > 1 ? `<span class="ep-count">${entry.releases.length}</span>` : ''}
+      </span>
+      <span class="ep-label">Ep. ${entry.number}</span>
+      ${title ? `<span class="ep-title">${escapeHtml(title)}</span>` : ''}`;
+
+    card.addEventListener('click', () => {
+      state.episode = {
+        season,
+        number: entry.number,
+        title,
+        releases: entry.releases,
+      };
+      renderEpisodeDetail();
+    });
+
+    els.episodes.appendChild(card);
+  }
+}
+
+function renderSeasonTabs(groups) {
+  els.seasonTabs.innerHTML = '';
+  if (groups.length < 2) return;
+
+  for (const group of groups) {
+    const key = group.season ?? 0;
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `season-tab${season === state.season ? ' active' : ''}`;
-    button.textContent = season ? `T${season}` : 'Sem temporada';
+    button.className = `season-tab${key === state.season ? ' active' : ''}`;
+    button.textContent = group.season === null ? 'Sem temporada' : `T${group.season}`;
     button.addEventListener('click', () => {
-      state.season = season;
+      state.season = key;
       state.episode = null;
       renderEpisodeView();
     });
@@ -734,6 +881,45 @@ function renderEpisodeView() {
   els.episodeStatus.textContent = state.releases.length ? '' : 'Buscando releases no nyaa…';
 
   const index = buildEpisodeIndex();
+  const extras = [...index.values()].flatMap((bucket) => bucket.extras);
+  const maps = buildReleaseMaps();
+  const reference = chooseReference(maps);
+
+  if (reference) {
+    renderReferenceView(reference, extras);
+    return;
+  }
+
+  renderTrackedView(index, extras);
+}
+
+function renderReferenceView(reference, extras) {
+  const groups = groupReference(reference.entries);
+  const withReleases = groups.filter((group) => group.entries.some((entry) => entry.releases.length));
+  const fallback = withReleases.length ? withReleases[withReleases.length - 1] : groups[groups.length - 1];
+  const keys = groups.map((group) => group.season ?? 0);
+
+  if (state.season === null || !keys.includes(state.season)) {
+    state.season = fallback.season ?? 0;
+  }
+
+  const group = groups.find((item) => (item.season ?? 0) === state.season) || fallback;
+  const ready = reference.entries.filter((entry) => entry.releases.length).length;
+
+  els.episodeMeta.textContent = [
+    group.season !== null ? `Temporada ${group.season}` : '',
+    state.anime.episodes ? `${state.anime.episodes} episódios` : '',
+    `${ready} com release`,
+    reference.source === 'tvmaze' ? 'ordem do TVmaze' : 'ordem do AniList',
+  ].filter(Boolean).join(' · ');
+
+  renderSeasonTabs(groups);
+  renderReferenceCards(group, reference.mode);
+  renderExtras(extras);
+}
+
+/** Sem referência: a grade nasce dos próprios releases. */
+function renderTrackedView(index, extras) {
   const seasons = [...index.values()]
     .filter((bucket) => bucket.episodes.size)
     .sort((a, b) => (a.season ?? Infinity) - (b.season ?? Infinity));
@@ -748,40 +934,45 @@ function renderEpisodeView() {
       els.episodeStatus.textContent =
         'Nenhum episódio listado nos releases. Os pacotes estão abaixo.';
     }
-    renderExtras([...index.values()].flatMap((bucket) => bucket.extras));
+    renderExtras(extras);
     return;
   }
 
-  const known = seasons.map((bucket) => bucket.season ?? 0);
-  if (state.season === null || !known.includes(state.season)) {
+  const keys = seasons.map((bucket) => bucket.season ?? 0);
+  if (state.season === null || !keys.includes(state.season)) {
     const numbered = seasons.filter((bucket) => bucket.season !== null);
-    state.season = numbered.length
-      ? numbered[numbered.length - 1].season
-      : (seasons[0].season ?? 0);
+    state.season = numbered.length ? numbered[numbered.length - 1].season : keys[0];
   }
 
-  const bucket = seasons.find((b) => (b.season ?? 0) === state.season) || seasons[0];
-  const count = bucket.episodes.size;
+  const bucket = seasons.find((item) => (item.season ?? 0) === state.season) || seasons[0];
 
   els.episodeMeta.textContent = [
-    seasons.length > 1 ? `Temporada ${bucket.season}` : '',
+    seasons.length > 1 && bucket.season !== null ? `Temporada ${bucket.season}` : '',
     state.anime.episodes ? `${state.anime.episodes} episódios` : '',
-    `${count} disponíveis`,
+    `${bucket.episodes.size} disponíveis`,
   ].filter(Boolean).join(' · ');
 
   renderSeasonTabs(seasons);
   renderEpisodeCards(bucket);
-  renderExtras(seasons.flatMap((b) => b.extras));
+  renderExtras(extras);
 }
 
 function renderEpisodeDetail() {
   if (!state.anime || !state.episode) return;
 
   const { number, season } = state.episode;
-  const index = buildEpisodeIndex();
-  const bucket = [...index.values()].find((b) => (b.season ?? 0) === (season ?? 0));
-  const entry = bucket?.episodes.get(number);
-  const releases = entry ? entry.releases.slice().sort(sorter('seeders')) : [];
+  let title = state.episode.title || '';
+  let list = state.episode.releases;
+
+  if (!Array.isArray(list)) {
+    const index = buildEpisodeIndex();
+    const bucket = [...index.values()].find((item) => (item.season ?? 0) === (season ?? 0));
+    const entry = bucket?.episodes.get(number);
+    list = entry ? entry.releases : [];
+    title = episodeTitleFor({ season, episode: number, range: null });
+  }
+
+  const releases = list.slice().sort(sorter('seeders'));
 
   els.episodeView.classList.add('hidden');
   els.episodeDetail.classList.remove('hidden');
@@ -789,7 +980,7 @@ function renderEpisodeDetail() {
 
   els.episodeBar.innerHTML = `
     <div class="episode-bar-text">
-      <h3>EP ${number}</h3>
+      <h3>EP ${number}${title ? ` · ${escapeHtml(title)}` : ''}</h3>
       <p class="muted">${season ? `Temporada ${season} · ` : ''}${releases.length} release(s)</p>
     </div>`;
 
