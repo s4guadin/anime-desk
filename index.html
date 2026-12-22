@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#05060a" />
+  <title>anime desk</title>
+  <link rel="stylesheet" href="style.css?v=22" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="logo" id="logo" type="button" aria-label="Início">
+      <span class="logo-mark" aria-hidden="true">▶</span>
+      <span class="logo-text">anime<em>desk</em></span>
+    </button>
+    <form id="search-form" autocomplete="off">
+      <input id="q" placeholder="Busque um anime..." aria-label="Buscar anime" />
+      <button type="submit">Buscar</button>
+    </form>
+    <button class="ghost" id="home-btn" type="button">Início</button>
+  </header>
+
+  <main>
+    <section id="home-view">
+      <div id="hero" class="hero"></div>
+      <div id="genre-bar" class="genre-bar"></div>
+      <div id="rows" class="rows"></div>
+      <p id="home-status" class="status"></p>
+    </section>
+
+    <section id="browse-view" class="hidden">
+      <button id="back-btn" class="ghost back" type="button">← Voltar</button>
+      <h2 id="browse-title" class="browse-title">Catálogo</h2>
+      <div class="browse-tools">
+        <form id="browse-form" autocomplete="off">
+          <input id="browse-q" placeholder="Buscar por título..." aria-label="Buscar anime" />
+          <select id="browse-genre" aria-label="Gênero">
+            <option value="">Todos os gêneros</option>
+          </select>
+          <select id="browse-audio" aria-label="Áudio">
+            <option value="">Todo áudio</option>
+            <option value="dublado">Dublado</option>
+            <option value="legendado">Legendado</option>
+          </select>
+          <button type="submit">Buscar</button>
+        </form>
+      </div>
+      <p id="browse-status" class="status"></p>
+      <div id="browse-grid" class="browse-grid"></div>
+      <div id="browse-pager" class="pager"></div>
+    </section>
+
+    <section id="anime-view" class="hidden">
+      <button id="anime-back" class="ghost back" type="button">← Voltar</button>
+      <div id="anime-head" class="anime-head hidden"></div>
+      <section id="episode-view" class="episode-view">
+        <div class="episode-top">
+          <h3>Escolha seu episódio</h3>
+          <div id="season-tabs" class="season-tabs"></div>
+          <p id="episode-meta" class="episode-meta"></p>
+        </div>
+        <div id="episodes" class="episode-grid"></div>
+        <p id="episode-status" class="status"></p>
+      </section>
+    </section>
+  </main>
+
+  <div id="player" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div>
+          <h2 id="player-title">—</h2>
+          <p id="player-meta" class="muted"></p>
+        </div>
+        <div class="modal-actions">
+          <button id="close-player" type="button" aria-label="Fechar player">✕</button>
+        </div>
+      </div>
+      <div class="video-wrap">
+        <video id="video" controls playsinline preload="metadata"></video>
+        <div id="buffer" class="buffer hidden">
+          <div class="buffer-bar"><span id="buffer-fill"></span></div>
+          <p id="buffer-label" class="buffer-label">Carregando…</p>
+        </div>
+      </div>
+      <div id="files" class="files"></div>
+      <p id="player-status" class="muted"></p>
+    </div>
+  </div>
+
+  <script src="vendor/hls.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js?v=22"></script>
+</body>
+</html>
