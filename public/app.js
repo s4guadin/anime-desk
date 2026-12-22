@@ -1,5 +1,9 @@
 const $ = (selector) => document.querySelector(selector);
 
+// Em GitHub Pages o backend fica no Worker (config.js define a base).
+const API_BASE = String(window.ANIME_DESK_API || '').replace(/\/+$/, '');
+const apiUrl = (path) => `${API_BASE}${path}`;
+
 const els = {
   hero: $('#hero'),
   genreBar: $('#genre-bar'),
@@ -124,7 +128,7 @@ async function loadHome() {
 
   els.homeStatus.textContent = 'Carregando catálogo…';
   try {
-    const res = await fetch('/api/home');
+    const res = await fetch(apiUrl('/api/home'));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha ao carregar');
     state.home = data;
@@ -349,7 +353,7 @@ async function loadBrowse() {
   if (b.audio) params.set('audio', b.audio);
 
   try {
-    const res = await fetch(`/api/browse?${params}`);
+    const res = await fetch(apiUrl(`/api/browse?${params}`));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha na busca');
 
@@ -418,7 +422,7 @@ async function openAnime(id, from = 'home', opts = {}) {
   els.episodeStatus.textContent = 'Carregando episódios…';
 
   try {
-    const res = await fetch(`/api/anime/${encodeURIComponent(id)}`);
+    const res = await fetch(apiUrl(`/api/anime/${encodeURIComponent(id)}`));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha ao carregar o anime');
     state.anime = data;
@@ -543,7 +547,7 @@ function renderEpisodes() {
 
 async function openEpisodeFromCard(item) {
   try {
-    const res = await fetch(`/api/episode/${encodeURIComponent(item.id)}`);
+    const res = await fetch(apiUrl(`/api/episode/${encodeURIComponent(item.id)}`));
     const data = await res.json();
     if (!res.ok || !data?.anime?.id) throw new Error(data.error || 'episódio indisponível');
     await openAnime(data.anime.id, 'home', { episode: item });
@@ -608,7 +612,7 @@ async function startAfPlay(ep) {
   setBuffer('Carregando stream…');
 
   try {
-    const res = await fetch(`/api/episode/${encodeURIComponent(ep.id)}`);
+    const res = await fetch(apiUrl(`/api/episode/${encodeURIComponent(ep.id)}`));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'falha ao abrir o episódio');
 
@@ -684,7 +688,7 @@ function startStream(data, audio) {
     if (state.hls) state.hls.currentLevel = Number(qualitySelect.value);
   });
 
-  const src = stream.src;
+  const src = apiUrl(stream.src);
 
   if (window.Hls && window.Hls.isSupported()) {
     const hls = new window.Hls({ maxBufferLength: 30 });

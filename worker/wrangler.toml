@@ -1,0 +1,5 @@
+name = "anime-desk-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-22"
+account_id = "f9ed75e2e77871404810e776918ceeca"
+workers_dev = true

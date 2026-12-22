@@ -126,7 +126,27 @@ anime-desk/
 
 ## Deploy
 
-O app é um servidor Node (Express + proxy HLS): **GitHub Pages não roda**.
+O app é um servidor Node (Express + proxy HLS): **GitHub Pages não roda o
+Express**, então o site público usa Pages para o frontend estático e um
+Cloudflare Worker como backend.
+
+### GitHub Pages + Cloudflare Worker
+
+- `https://s4guadin.github.io/anime-desk/` — frontend estático (`public/`),
+  publicado na branch `gh-pages` (git push a partir de `dist-pages/`).
+- `https://anime-desk-proxy.saguasclient.workers.dev` — Worker em
+  `worker/worker.js`, com as mesmas rotas `/api/*` do `server.js` (home,
+  catálogo, busca, ficha, episódio e proxy HLS com Range).
+- `public/config.js` define `window.ANIME_DESK_API`; no build de Pages
+  (`scripts/build-pages.mjs`) ele recebe a URL do Worker, no Node local fica
+  vazio e as chamadas usam a mesma origem.
+- O Worker aceita CORS apenas de `https://s4guadin.github.io` e
+  `http://localhost:3000`.
+
+```bash
+npm run pages                                   # gera dist-pages/
+cd worker && npx wrangler@4.176.1 deploy        # republica o Worker
+```
 
 ### Render (plano free)
 
