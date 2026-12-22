@@ -101,6 +101,7 @@ function showView(name) {
   els.homeView.classList.toggle('hidden', name !== 'home');
   els.browseView.classList.toggle('hidden', name !== 'browse');
   els.animeView.classList.toggle('hidden', name !== 'anime');
+  syncGenreChips();
   if (name === 'home') startHeroTimer();
   else stopHeroTimer();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -165,7 +166,8 @@ function renderHero() {
   const item = items[state.heroIndex];
   const backdrop = item.backdrop || item.cover || '';
   els.hero.style.backgroundImage =
-    'linear-gradient(90deg, rgba(8,10,16,.97) 0%, rgba(8,10,16,.78) 42%, rgba(8,10,16,.22) 100%), ' +
+    'linear-gradient(90deg, rgba(5,6,10,.96) 0%, rgba(5,6,10,.78) 34%, rgba(5,6,10,.18) 70%, rgba(5,6,10,0) 100%), ' +
+    'linear-gradient(180deg, rgba(5,6,10,.02) 0%, rgba(5,6,10,.22) 42%, rgba(5,6,10,.86) 88%, rgba(5,6,10,.98) 100%), ' +
     `url("${backdrop}")`;
 
   const meta = [item.year, statusLabel(item.status), item.audio].filter(Boolean).join(' · ');
@@ -226,19 +228,28 @@ function renderGenreBar() {
   }
   els.genreBar.classList.remove('hidden');
 
-  const makeChip = (label, onClick) => {
+  const makeChip = (label, genre, onClick) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'genre-chip';
+    button.dataset.genre = genre;
     button.textContent = label;
     button.addEventListener('click', onClick);
     return button;
   };
 
-  els.genreBar.appendChild(makeChip('Todos', () => openBrowse({})));
+  els.genreBar.appendChild(makeChip('Todos', '', () => openBrowse({})));
   for (const genre of genres) {
-    els.genreBar.appendChild(makeChip(genre, () => openBrowse({ genre })));
+    els.genreBar.appendChild(makeChip(genre, genre, () => openBrowse({ genre })));
   }
+  syncGenreChips();
+}
+
+function syncGenreChips() {
+  const active = els.browseView.classList.contains('hidden') ? null : state.browse.genre;
+  els.genreBar.querySelectorAll('.genre-chip').forEach((chip) => {
+    chip.classList.toggle('active', active !== null && chip.dataset.genre === active);
+  });
 }
 
 function renderRows() {
@@ -287,6 +298,7 @@ function posterCard(item, from = 'home') {
   card.innerHTML = `
     <div class="poster-img" style="background-image:url('${escapeHtml(item.cover || '')}')">
       ${item.kind === 'episode' ? `<span class="poster-score">EP ${escapeHtml(item.number)}</span>` : ''}
+      <span class="poster-play" aria-hidden="true">▶</span>
     </div>
     <span class="poster-title">${escapeHtml(item.title)}</span>
     <span class="poster-sub">${escapeHtml(sub)}</span>`;
@@ -320,6 +332,7 @@ function openBrowse({ q = '', genre = '', audio = '', page = 1 } = {}) {
   els.browseGenre.value = genre;
   els.browseAudio.value = audio;
   showView('browse');
+  syncGenreChips();
   loadBrowse();
 }
 
@@ -446,6 +459,7 @@ function renderAnime() {
 
   els.animeHead.classList.remove('hidden');
   els.animeHead.innerHTML = `
+    <div class="anime-backdrop" style="background-image:url('${escapeHtml(detail.backdrop || detail.cover || '')}')"></div>
     <div class="anime-cover" style="background-image:url('${escapeHtml(detail.cover || '')}')"></div>
     <div class="anime-info">
       <h2>${escapeHtml(detail.title)}</h2>
@@ -518,8 +532,10 @@ function renderEpisodes() {
       <span class="ep-thumb" style="background-image:url('${escapeHtml(ep.still || detail.cover || '')}')">
         <span class="ep-play">▶</span>
       </span>
-      <span class="ep-label">Ep. ${ep.number}</span>
-      ${ep.title ? `<span class="ep-title">${escapeHtml(ep.title)}</span>` : ''}`;
+      <span class="ep-body">
+        <span class="ep-label">Ep. ${ep.number}</span>
+        ${ep.title ? `<span class="ep-title">${escapeHtml(ep.title)}</span>` : ''}
+      </span>`;
     card.addEventListener('click', () => playEpisode(ep));
     els.episodes.appendChild(card);
   }
