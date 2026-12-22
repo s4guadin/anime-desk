@@ -1,12 +1,15 @@
 import { Readable } from 'node:stream';
 
 /**
- * AnimeFire (animefire.one) como provedor de episódios.
+ * AnimeFire (animefire.one) — único provedor do app.
  *
- * Catálogo e streams vêm da API pública do site (api.animefire.one):
- *   GET /animes/pesquisar?q=&page=   busca de animes
- *   GET /anime/:id                   ficha (temporadas, episódios, gêneros)
- *   GET /episode/:id                 streams HLS por faixa de áudio
+ * Catálogo, capas, temporadas, episódios e streams vêm da API pública do site
+ * (api.animefire.one):
+ *   GET /home                       home (hero + carrosséis)
+ *   GET /animes?q=&genre=&audio=&page=      catálogo / filtro / busca
+ *   GET /animes/pesquisar?q=&genre=&audio=&page=  busca
+ *   GET /anime/:id                  ficha (temporadas, episódios, gêneros)
+ *   GET /episode/:id                streams HLS por faixa de áudio
  *
  * O vídeo mora em CDN de terceiros (ex.: akumast.net) com CORS restrito à
  * origem do site original, então o player toca pelo proxy `/api/animefire/hls`:
@@ -43,7 +46,7 @@ function cached(key) {
 
 function remember(key, value) {
   cache.set(key, { at: Date.now(), value });
-  if (cache.size > 300) cache.delete(cache.keys().next().value);
+  if (cache.size > 400) cache.delete(cache.keys().next().value);
   return value;
 }
 
@@ -74,97 +77,123 @@ function titleOf(titles, fallback = '') {
   return titles.BR || titles.US || titles.JP || Object.values(titles)[0] || fallback;
 }
 
+function yearOf(value) {
+  if (!value) return null;
+  const year = Number(String(value).slice(0, 4));
+  return Number.isInteger(year) && year > 1900 ? year : null;
+}
+
 function normalizeCard(card) {
   return {
+    kind: 'anime',
     id: card.id,
     title: titleOf(card.titles, card.id),
     titles: card.titles || {},
     audio: card.audio || '',
     status: card.status || '',
-    year: card.published_at ? Number(String(card.published_at).slice(0, 4)) || null : null,
+    year: yearOf(card.published_at),
     cover: card.poster_src || '',
     coverSet: card.poster_srcset || '',
     lastEpisodeAt: card.last_episode_at || null,
+    mostLiked: Boolean(card.most_liked),
+    premieresAt: card.premieres_at || null,
+    isNewSeason: Boolean(card.is_new_season),
+    nextAir: card.next_air || null,
   };
 }
 
-/** Busca de animes: `/animes/pesquisar?q=&page=`. */
-export async function search(q, { page = 1 } = {}) {
-  const clean = String(q || '').trim();
-  if (!clean) return { query: '', page: 1, pages: 0, total: 0, results: [] };
+function normalizeHero(card) {
+  return {
+    ...normalizeCard(card),
+    synopsis: card.synopsis || '',
+    trailer: card.trailer || '',
+    backdrop: card.backdrop_src || '',
+    backdropSet: card.backdrop_srcset || '',
+    firstEpisode: card.first_episode || null,
+  };
+}
 
-  const key = `search|${page}|${clean}`;
+function normalizeRowItem(card) {
+  // Item de "Novos episódios": id é o do episódio, não o do anime.
+  if (card.created_at && card.season !== undefined && card.number !== undefined) {
+    return {
+      kind: 'episode',
+      id: card.id,
+      title: titleOf(card.titles, card.id),
+      titles: card.titles || {},
+      audio: card.audio || '',
+      season: card.season ?? 1,
+      number: card.number ?? 0,
+      createdAt: card.created_at || '',
+      cover: card.poster_src || '',
+      coverSet: card.poster_srcset || '',
+    };
+  }
+  return normalizeCard(card);
+}
+
+/** Home: hero + carrosséis (novos episódios, tops, tags) + lista de gêneros. */
+export async function home() {
+  const key = 'home';
   const hit = cached(key);
   if (hit) return hit;
 
-  const json = await getJson(
-    `/animes/pesquisar?q=${encodeURIComponent(clean)}&page=${encodeURIComponent(page)}&v=3`,
-  );
-  if (!json) return { query: clean, page, pages: 0, total: 0, results: [] };
+  const [json, list] = await Promise.all([
+    getJson('/home?v=3'),
+    getJson('/animes?page=1&v=3').catch(() => null),
+  ]);
+  const data = json?.data;
+  if (!data) throw new Error('resposta vazia de /home');
+
+  const hero = (data.hero?.items || []).map(normalizeHero);
+  const rows = (data.carousels || [])
+    .map((carousel) => ({
+      key: carousel.key || '',
+      title: carousel.title || '',
+      sub: carousel.sub || '',
+      items: (carousel.items || []).map(normalizeRowItem),
+    }))
+    .filter((row) => row.items.length);
+
+  return remember(key, { hero, rows, genres: list?.meta?.genres || [] });
+}
+
+/** Catálogo / busca: `q` procura por título; `genre` e `audio` filtram. */
+export async function browse({ q = '', genre = '', audio = '', page = 1 } = {}) {
+  const query = String(q || '').trim();
+  const wantedGenre = String(genre || '').trim();
+  const wantedAudio = String(audio || '').trim();
+  const pageNum = Math.max(1, Number(page) || 1);
+  const key = `browse|${pageNum}|${wantedGenre}|${wantedAudio}|${query}`;
+  const hit = cached(key);
+  if (hit) return hit;
+
+  const params = new URLSearchParams();
+  params.set('page', String(pageNum));
+  params.set('v', '3');
+  if (query) params.set('q', query);
+  if (wantedGenre) params.set('genre', wantedGenre);
+  if (wantedAudio) params.set('audio', wantedAudio);
+
+  const pathname = query ? '/animes/pesquisar' : '/animes';
+  const json = await getJson(`${pathname}?${params}`);
+  if (!json) {
+    return remember(key, {
+      query, genre: wantedGenre, audio: wantedAudio,
+      page: pageNum, pages: 0, total: 0, genres: [], results: [],
+    });
+  }
 
   const results = (json.data || []).map(normalizeCard);
   return remember(key, {
-    query: clean,
-    page: Number(json.meta?.current_page) || page,
+    query,
+    genre: wantedGenre,
+    audio: wantedAudio,
+    page: Number(json.meta?.current_page) || pageNum,
     pages: Number(json.meta?.last_page) || 1,
     total: Number(json.meta?.total) || results.length,
+    genres: json.meta?.genres || [],
     results,
-  });
-}
-
-function normalizeTitle(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/**
- * Busca pelo título e devolve a ficha do melhor candidato já com os episódios
- * (id, temporada, número, título, áudio) — é o que o cliente usa para montar a
- * grade e tocar o vídeo.
- */
-export async function match(q) {
-  const query = String(q || '').trim();
-  if (!query) return null;
-
-  const key = `match|${query}`;
-  const hit = cached(key);
-  if (hit) return hit;
-
-  const found = await search(query, { page: 1 });
-  if (!found.results.length) return remember(key, null);
-
-  const want = normalizeTitle(query);
-  const score = (title) => {
-    const name = normalizeTitle(title);
-    if (name === want) return 0;
-    if (name.startsWith(want) || want.startsWith(name)) return 1;
-    if (name.includes(want) || want.includes(name)) return 2;
-    return 3;
-  };
-  const best = found.results.slice().sort((a, b) => score(a.title) - score(b.title))[0];
-
-  const detail = await anime(best.id);
-  if (!detail) return remember(key, null);
-
-  return remember(key, {
-    id: detail.id,
-    title: detail.title,
-    audio: detail.audio,
-    cover: detail.cover,
-    year: detail.year,
-    seasons: detail.seasons,
-    episodes: detail.episodes.map((ep) => ({
-      id: ep.id,
-      season: ep.season,
-      number: ep.number,
-      title: ep.title,
-      audio: ep.audio,
-      still: ep.still || '',
-    })),
   });
 }
 
@@ -189,7 +218,7 @@ export async function anime(id) {
     score: typeof hero.score === 'number' ? hero.score : null,
     ageRating: hero.age_rating || '',
     genres: Array.isArray(hero.genres) ? hero.genres : [],
-    year: hero.published_at ? Number(String(hero.published_at).slice(0, 4)) || null : null,
+    year: yearOf(hero.published_at),
     publishedAt: hero.published_at || null,
     cover: hero.poster_src || '',
     backdrop: hero.backdrop_src || '',

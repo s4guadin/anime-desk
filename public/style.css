@@ -870,3 +870,25 @@ video {
 }
 
 .af-quality select { flex: none; padding: 7px 10px; }
+
+/* ---------- catalogo / busca AnimeFire ---------- */
+
+.browse-title { margin: 0 0 8px; font-size: 22px; }
+
+.row-sub { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 8px; }
+
+.browse-tools select { flex: 0 0 auto; width: auto; padding-right: 30px; }
+
+.browse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px 16px;
+  margin-top: 10px;
+}
+
+.browse-grid .poster { width: 100%; flex: none; }
+
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 22px 0 8px; }
+.pager button:disabled { opacity: 0.4; cursor: default; }
+
+.next-ep { border-color: var(--accent-2); color: var(--accent-2); }

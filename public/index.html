@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="/style.css?v=19" />
+  <link rel="stylesheet" href="/style.css?v=20" />
 </head>
 <body>
   <header class="topbar">
@@ -26,9 +26,30 @@
 
     <section id="browse-view" class="hidden">
       <button id="back-btn" class="ghost back" type="button">← Voltar</button>
-      <div id="anime-head" class="anime-head hidden"></div>
+      <h2 id="browse-title" class="browse-title">Catálogo</h2>
+      <div class="browse-tools">
+        <form id="browse-form" autocomplete="off">
+          <input id="browse-q" placeholder="Buscar por título..." aria-label="Buscar anime" />
+          <select id="browse-genre" aria-label="Gênero">
+            <option value="">Todos os gêneros</option>
+          </select>
+          <select id="browse-audio" aria-label="Áudio">
+            <option value="">Todo áudio</option>
+            <option value="dublado">Dublado</option>
+            <option value="legendado">Legendado</option>
+          </select>
+          <button type="submit">Buscar</button>
+        </form>
+      </div>
+      <p id="browse-status" class="status"></p>
+      <div id="browse-grid" class="browse-grid"></div>
+      <div id="browse-pager" class="pager"></div>
+    </section>
 
-      <section id="episode-view" class="episode-view hidden">
+    <section id="anime-view" class="hidden">
+      <button id="anime-back" class="ghost back" type="button">← Voltar</button>
+      <div id="anime-head" class="anime-head hidden"></div>
+      <section id="episode-view" class="episode-view">
         <div class="episode-top">
           <h3>Escolha seu episódio</h3>
           <div id="season-tabs" class="season-tabs"></div>
@@ -36,43 +57,7 @@
         </div>
         <div id="episodes" class="episode-grid"></div>
         <p id="episode-status" class="status"></p>
-        <div id="batch-block" class="batch-block hidden">
-          <h4>Filmes e especiais</h4>
-          <div id="batch-list" class="releases"></div>
-        </div>
       </section>
-
-      <section id="episode-detail" class="episode-detail hidden">
-        <button id="episodes-back" class="ghost back" type="button">← Todos os episódios</button>
-        <div id="episode-bar" class="episode-bar"></div>
-        <div id="episode-releases" class="releases"></div>
-      </section>
-
-      <div id="search-tools" class="browse-tools">
-        <form id="browse-form" autocomplete="off">
-          <input id="browse-q" placeholder="Título para buscar no nyaa" aria-label="Título no nyaa" />
-          <select id="browse-cat" aria-label="Categoria">
-            <option value="1_2">Legendado (EN)</option>
-            <option value="1_1">Raw (JP)</option>
-            <option value="0_0">Tudo</option>
-          </select>
-          <button type="submit">Buscar</button>
-        </form>
-
-        <div class="filters" id="filters">
-          <button type="button" data-filter="all" class="active">Todos</button>
-          <button type="button" data-filter="batch">Batches</button>
-          <button type="button" data-filter="ep">Episódios</button>
-          <span class="spacer"></span>
-          <button type="button" data-sort="episode" class="active">Episódio</button>
-          <button type="button" data-sort="seeders">Seeds</button>
-          <button type="button" data-sort="size">Tamanho</button>
-          <button type="button" data-sort="date">Data</button>
-        </div>
-      </div>
-
-      <p id="release-status" class="status"></p>
-      <div id="releases" class="releases"></div>
     </section>
   </main>
 
@@ -84,12 +69,9 @@
           <p id="player-meta" class="muted"></p>
         </div>
         <div class="modal-actions">
-          <button id="subs-btn" class="ghost subs-btn hidden" type="button"
-                  aria-haspopup="true" aria-expanded="false">Legendas</button>
           <button id="close-player" type="button" aria-label="Fechar player">✕</button>
         </div>
       </div>
-      <div id="subs-menu" class="subs-menu hidden"></div>
       <div class="video-wrap">
         <video id="video" controls playsinline preload="metadata"></video>
         <div id="buffer" class="buffer hidden">
@@ -103,6 +85,6 @@
   </div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/app.js?v=19"></script>
+  <script src="/app.js?v=20"></script>
 </body>
 </html>
