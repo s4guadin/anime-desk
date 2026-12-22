@@ -43,6 +43,21 @@ const els = {
   searchInput: $('#q'),
   logo: $('#logo'),
   homeBtn: $('#home-btn'),
+  afBtn: $('#af-btn'),
+  afView: $('#af-view'),
+  afSearchBox: $('#af-search-box'),
+  afForm: $('#af-form'),
+  afQ: $('#af-q'),
+  afStatus: $('#af-status'),
+  afResults: $('#af-results'),
+  afPager: $('#af-pager'),
+  afAnime: $('#af-anime'),
+  afBack: $('#af-back'),
+  afTopBack: $('#af-top-back'),
+  afHead: $('#af-head'),
+  afSeasonTabs: $('#af-season-tabs'),
+  afEpisodeMeta: $('#af-episode-meta'),
+  afEpisodes: $('#af-episodes'),
 };
 
 const DIRECT = new Set(['mp4', 'm4v', 'webm', 'ogv']);
@@ -79,6 +94,17 @@ const state = {
   deepDone: null,
   currentPlay: null,
   canRemux: false,
+  hls: null,
+  af: {
+    query: '',
+    page: 1,
+    pages: 0,
+    results: [],
+    anime: null,
+    detail: null,
+    season: null,
+    episode: null,
+  },
 };
 
 /* ---------- utilidades ---------- */
@@ -142,7 +168,8 @@ function heroMeta(item) {
 function showView(name) {
   const isHome = name === 'home';
   els.homeView.classList.toggle('hidden', !isHome);
-  els.browseView.classList.toggle('hidden', isHome);
+  els.browseView.classList.toggle('hidden', name !== 'browse');
+  els.afView.classList.toggle('hidden', name !== 'af');
   if (isHome) startHeroTimer();
   else stopHeroTimer();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -419,7 +446,17 @@ function renderAnimeHead(item) {
         ${item.genres.map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
       </div>
       <p class="anime-desc">${escapeHtml(item.description)}</p>
+      <div class="anime-actions">
+        <button class="ghost" type="button" data-af>Abrir no AnimeFire →</button>
+      </div>
     </div>`;
+
+  els.animeHead.querySelector('[data-af]')?.addEventListener('click', () => {
+    const title = item.titleRomaji || item.titleEnglish || item.title || '';
+    els.afQ.value = title;
+    openAf();
+    afSearch(title, 1);
+  });
 }
 
 function updateToolbar() {
@@ -1375,6 +1412,7 @@ async function startPlay(item) {
   stopRemuxPoll();
   stopProgressPoll();
   hideBuffer();
+  destroyHls();
   state.currentPlay = null;
 
   els.player.classList.remove('hidden');
@@ -1473,6 +1511,7 @@ function play(hash, file, button) {
   stopRemuxPoll();
   stopProgressPoll();
   hideBuffer();
+  destroyHls();
   els.video.removeAttribute('src');
   els.video.load();
   state.currentPlay = { hash, file };
@@ -1858,12 +1897,349 @@ function closePlayer() {
   stopProgressPoll();
   resetSubs();
   hideBuffer();
+  destroyHls();
   state.currentPlay = null;
   els.video.pause();
   els.video.removeAttribute('src');
   els.video.load();
   els.player.classList.add('hidden');
   document.body.classList.remove('locked');
+}
+
+/* ---------- AnimeFire: índice de episódios HLS ---------- */
+
+function openAf() {
+  showView('af');
+  renderAf();
+}
+
+function renderAf() {
+  const inAnime = Boolean(state.af.anime);
+  els.afSearchBox.classList.toggle('hidden', inAnime);
+  els.afAnime.classList.toggle('hidden', !inAnime);
+}
+
+function afCard(item) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'poster af-card';
+  card.innerHTML = `
+    <div class="poster-img" style="background-image:url('${escapeHtml(item.cover)}')">
+      ${item.audio ? `<span class="af-badge">${escapeHtml(item.audio)}</span>` : ''}
+    </div>
+    <span class="poster-title">${escapeHtml(item.title)}</span>
+    <span class="poster-sub">${escapeHtml([
+      item.year,
+      item.status === 'airing' ? 'em exibição' : item.status === 'completed' ? 'completo' : '',
+    ].filter(Boolean).join(' · '))}</span>`;
+  card.addEventListener('click', () => afOpenAnime(item.id));
+  return card;
+}
+
+async function afSearch(query, page = 1) {
+  const q = String(query || '').trim();
+  if (!q) return;
+
+  state.af.query = q;
+  state.af.page = page;
+  state.af.anime = null;
+  state.af.detail = null;
+  state.af.season = null;
+  renderAf();
+  els.afStatus.textContent = 'Buscando no AnimeFire…';
+  els.afResults.innerHTML = '';
+  els.afPager.innerHTML = '';
+
+  try {
+    const res = await fetch(`/api/animefire/search?q=${encodeURIComponent(q)}&page=${page}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha na busca');
+    if (state.af.query !== q || state.af.page !== page) return;
+
+    state.af.results = data.results || [];
+    state.af.pages = data.pages || 1;
+    els.afStatus.textContent = state.af.results.length
+      ? `${data.total || state.af.results.length} anime(s) · página ${data.page} de ${data.pages}`
+      : 'Nada encontrado.';
+
+    for (const item of state.af.results) els.afResults.appendChild(afCard(item));
+    renderAfPager();
+  } catch (err) {
+    els.afStatus.textContent = err.message;
+  }
+}
+
+function renderAfPager() {
+  els.afPager.innerHTML = '';
+  const { page, pages, query } = state.af;
+  if (!pages || pages <= 1) return;
+
+  const prev = document.createElement('button');
+  prev.type = 'button';
+  prev.className = 'ghost';
+  prev.textContent = '← Anterior';
+  prev.disabled = page <= 1;
+  prev.addEventListener('click', () => afSearch(query, page - 1));
+
+  const label = document.createElement('span');
+  label.className = 'muted';
+  label.textContent = `${page} / ${pages}`;
+
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.className = 'ghost';
+  next.textContent = 'Próxima →';
+  next.disabled = page >= pages;
+  next.addEventListener('click', () => afSearch(query, page + 1));
+
+  els.afPager.append(prev, label, next);
+}
+
+async function afOpenAnime(id) {
+  state.af.anime = { id };
+  state.af.detail = null;
+  state.af.season = null;
+  renderAf();
+  els.afHead.classList.add('hidden');
+  els.afHead.innerHTML = '';
+  els.afSeasonTabs.innerHTML = '';
+  els.afEpisodeMeta.textContent = '';
+  els.afEpisodes.innerHTML = '<p class="status">Carregando episódios…</p>';
+
+  try {
+    const res = await fetch(`/api/animefire/anime/${encodeURIComponent(id)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao carregar o anime');
+    if (state.af.anime?.id !== id) return;
+
+    state.af.detail = data;
+    renderAfAnime();
+  } catch (err) {
+    els.afEpisodes.innerHTML = '';
+    els.afEpisodeMeta.textContent = err.message;
+  }
+}
+
+function afSeasons(detail) {
+  const seen = new Map();
+  for (const ep of detail.episodes || []) {
+    const number = ep.season ?? 1;
+    if (!seen.has(number)) {
+      const meta = (detail.seasons || []).find((season) => season.number === number);
+      seen.set(number, { number, title: meta?.title || '' });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.number - b.number);
+}
+
+function renderAfAnime() {
+  const detail = state.af.detail;
+  if (!detail) return;
+
+  const seasons = afSeasons(detail);
+  if (state.af.season === null || !seasons.some((season) => season.number === state.af.season)) {
+    state.af.season = seasons.length ? seasons[0].number : 1;
+  }
+
+  els.afHead.classList.remove('hidden');
+  els.afHead.innerHTML = `
+    <div class="anime-cover" style="background-image:url('${escapeHtml(detail.cover)}')"></div>
+    <div class="anime-info">
+      <h2>${escapeHtml(detail.title)}</h2>
+      <p class="muted">${escapeHtml([
+        detail.score ? `${detail.score.toFixed(1)} ★` : '',
+        detail.year,
+        detail.audio,
+        detail.status === 'airing' ? 'em exibição' : detail.status === 'completed' ? 'completo' : '',
+      ].filter(Boolean).join(' · '))}</p>
+      <div class="chips">
+        ${(detail.genres || []).map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
+      </div>
+      <p class="anime-desc">${escapeHtml(detail.synopsis || '')}</p>
+    </div>`;
+
+  renderAfEpisodes();
+}
+
+function renderAfEpisodes() {
+  const detail = state.af.detail;
+  if (!detail) return;
+
+  const seasons = afSeasons(detail);
+  const season = state.af.season;
+  const eps = (detail.episodes || [])
+    .filter((ep) => (ep.season ?? 1) === season)
+    .sort((a, b) => a.number - b.number);
+
+  els.afSeasonTabs.innerHTML = '';
+  for (const entry of seasons) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `season-tab${entry.number === season ? ' active' : ''}`;
+    button.textContent = `T${entry.number}`;
+    button.addEventListener('click', () => {
+      state.af.season = entry.number;
+      renderAfEpisodes();
+    });
+    els.afSeasonTabs.appendChild(button);
+  }
+
+  els.afEpisodeMeta.textContent = `Temporada ${season} · ${eps.length} episódio(s)`;
+  els.afEpisodes.innerHTML = '';
+
+  if (!eps.length) {
+    els.afEpisodes.innerHTML = '<p class="status">Nenhum episódio nesta temporada.</p>';
+    return;
+  }
+
+  for (const ep of eps) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'ep-card';
+    card.innerHTML = `
+      <span class="ep-thumb" style="background-image:url('${escapeHtml(ep.still || detail.cover || '')}')">
+        <span class="ep-play">▶</span>
+      </span>
+      <span class="ep-label">Ep. ${ep.number}</span>
+      ${ep.title ? `<span class="ep-title">${escapeHtml(ep.title)}</span>` : ''}`;
+    card.addEventListener('click', () => afPlayEpisode(ep));
+    els.afEpisodes.appendChild(card);
+  }
+}
+
+function destroyHls() {
+  if (!state.hls) return;
+  try {
+    state.hls.destroy();
+  } catch {
+    /* já destruído */
+  }
+  state.hls = null;
+}
+
+async function afPlayEpisode(ep) {
+  stopPolling();
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
+  resetSubs();
+  destroyHls();
+  state.currentPlay = null;
+
+  els.player.classList.remove('hidden');
+  document.body.classList.add('locked');
+  els.playerTitle.textContent = `EP ${ep.number} · ${ep.title || 'Episódio'}`;
+  els.playerMeta.textContent = [state.af.detail?.title || '', ep.audio].filter(Boolean).join(' · ');
+  els.playerStatus.textContent = 'Carregando stream…';
+  els.files.innerHTML = '';
+  els.video.removeAttribute('src');
+  els.video.load();
+
+  try {
+    const res = await fetch(`/api/animefire/episode/${encodeURIComponent(ep.id)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao abrir o episódio');
+
+    state.af.episode = data;
+    const online = (data.streams || []).filter((stream) => stream.src && !stream.offline);
+    if (!online.length) {
+      els.playerStatus.textContent = 'Sem stream disponível para este episódio.';
+      return;
+    }
+
+    const preferred = online.find((stream) => stream.audio === 'dublado') || online[0];
+    afStartStream(data, preferred.audio);
+  } catch (err) {
+    els.playerStatus.textContent = err.message;
+  }
+}
+
+/** Abre o episódio no player: faixas de áudio em `#files`, HLS via hls.js. */
+function afStartStream(data, audio) {
+  const online = (data.streams || []).filter((stream) => stream.src && !stream.offline);
+  const stream = online.find((item) => item.audio === audio) || online[0];
+  if (!stream) return;
+
+  destroyHls();
+  stopRemuxPoll();
+  stopProgressPoll();
+  hideBuffer();
+  els.video.pause();
+  els.video.removeAttribute('src');
+  els.video.load();
+
+  state.currentPlay = { kind: 'hls', episode: data, audio: stream.audio };
+  els.playerStatus.textContent = '';
+  els.playerMeta.textContent = [
+    state.af.detail?.title || data.anime?.title || '',
+    `EP ${data.number}`,
+    data.title || '',
+    stream.audio,
+  ].filter(Boolean).join(' · ');
+
+  els.files.innerHTML = '';
+  const list = document.createElement('div');
+  list.className = 'file-list';
+  for (const item of online) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.audio;
+    if (item.audio === stream.audio) button.classList.add('active');
+    button.addEventListener('click', () => afStartStream(data, item.audio));
+    list.appendChild(button);
+  }
+
+  const qualityLabel = document.createElement('label');
+  qualityLabel.className = 'af-quality';
+  qualityLabel.innerHTML = 'Qualidade <select id="af-quality"><option value="-1">Auto</option></select>';
+  els.files.append(list, qualityLabel);
+  const qualitySelect = qualityLabel.querySelector('select');
+  qualitySelect.addEventListener('change', () => {
+    if (state.hls) state.hls.currentLevel = Number(qualitySelect.value);
+  });
+
+  const src = stream.src;
+
+  if (window.Hls && window.Hls.isSupported()) {
+    const hls = new window.Hls({ maxBufferLength: 30 });
+    state.hls = hls;
+    hls.loadSource(src);
+    hls.attachMedia(els.video);
+
+    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      els.playerStatus.textContent = '';
+      const levels = hls.levels || [];
+      qualitySelect.innerHTML = '<option value="-1">Auto</option>' + levels
+        .map((level, index) => {
+          const label = level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)}k`;
+          return `<option value="${index}">${label}</option>`;
+        })
+        .join('');
+      els.video.play().catch(() => {});
+    });
+
+    let retries = 0;
+    hls.on(window.Hls.Events.ERROR, (_event, info) => {
+      if (!info.fatal) return;
+      if (retries < 2) {
+        retries += 1;
+        if (info.type === window.Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+        else if (info.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else els.playerStatus.textContent = `Erro no stream (${info.details || 'desconhecido'})`;
+        return;
+      }
+      els.playerStatus.textContent = `Erro no stream (${info.details || 'desconhecido'})`;
+    });
+    return;
+  }
+
+  if (els.video.canPlayType('application/vnd.apple.mpegurl')) {
+    els.video.src = src;
+    els.video.play().catch(() => {});
+    return;
+  }
+
+  els.playerStatus.textContent = 'HLS não suportado neste navegador.';
 }
 
 /* ---------- eventos ---------- */
@@ -1925,6 +2301,18 @@ els.episodesBack.addEventListener('click', () => {
 
 els.logo.addEventListener('click', loadHome);
 els.homeBtn.addEventListener('click', loadHome);
+els.afBtn.addEventListener('click', openAf);
+els.afForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  afSearch(els.afQ.value, 1);
+});
+els.afBack.addEventListener('click', () => {
+  state.af.anime = null;
+  state.af.detail = null;
+  state.af.season = null;
+  renderAf();
+});
+els.afTopBack.addEventListener('click', () => showView('home'));
 els.closePlayer.addEventListener('click', closePlayer);
 els.subsBtn.addEventListener('click', () => toggleSubsMenu());
 
@@ -1957,6 +2345,7 @@ els.video.addEventListener('waiting', () => {
 
 els.video.addEventListener('error', () => {
   if (!els.video.getAttribute('src')) return;
+  if (state.currentPlay?.kind === 'hls') return; // hls.js trata os erros do HLS
   stopRemuxPoll();
   stopProgressPoll();
   hideBuffer();

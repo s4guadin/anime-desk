@@ -10,6 +10,7 @@ import { ffmpegPath } from './src/ffmpeg.js';
 import * as remux from './src/remux.js';
 import * as subtitles from './src/subtitles.js';
 import * as torrents from './src/torrents.js';
+import * as animefire from './src/animefire.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -354,6 +355,64 @@ app.get('/api/subs/:hash/:idx/:track.vtt', (req, res) => {
       'Cache-Control': 'public, max-age=86400',
     },
   });
+});
+
+/**
+ * AnimeFire como provedor de episódios: busca, ficha, streams e o proxy HLS.
+ * O player do navegador pede o master em `/api/animefire/hls/:ep/:audio`; o
+ * servidor reescreve as playlists para a variante/segmento continuar no proxy.
+ */
+app.get('/vendor/hls.min.js', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js'));
+});
+
+app.get('/api/animefire/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.status(400).json({ error: 'parâmetro q é obrigatório' });
+
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    res.json(await animefire.search(q, { page }));
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+app.get('/api/animefire/anime/:id', async (req, res) => {
+  if (!animefire.safeId(req.params.id)) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  try {
+    const data = await animefire.anime(req.params.id);
+    if (!data) return res.status(404).json({ error: 'anime não encontrado' });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+app.get('/api/animefire/episode/:id', async (req, res) => {
+  if (!animefire.safeId(req.params.id)) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  try {
+    const data = await animefire.episode(req.params.id);
+    if (!data) return res.status(404).json({ error: 'episódio não encontrado' });
+    res.json(animefire.publicEpisode(data));
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+app.get('/api/animefire/hls/:episodeId/:audio', async (req, res) => {
+  try {
+    await animefire.proxyStream(req, res, req.params.episodeId, req.params.audio);
+  } catch (err) {
+    if (!res.headersSent) res.status(502).json({ error: err.message });
+    else res.end();
+  }
 });
 
 app.use((req, res) => {

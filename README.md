@@ -13,6 +13,7 @@ O vídeo é servido por WebTorrent direto no navegador.
 - TVmaze para nomes de episódio por temporada (sem chave de API)
 - Cheerio (parse da listagem do nyaa)
 - WebTorrent (cliente BitTorrent com streaming)
+- hls.js (player HLS dos streams indexados do AnimeFire)
 - ffmpeg (remux de mkv/avi para mp4 com cache em disco)
 - Legendas do container (ASS/SSA/SRT) extraídas para WebVTT sob demanda
 
@@ -35,6 +36,8 @@ Variáveis de ambiente:
 | `CATALOG_PROVIDER` | automático   | Força `anilist` ou `kitsu`   |
 | `SEARCH_PROVIDERS` | `nyaa,animetosho` | Provedores de busca de release, em ordem de prioridade |
 | `ANIMETOSHO_BASE` | `https://animetosho.org` | Espelho do Anime Tosho |
+| `ANIMEFIRE_API` | `https://api.animefire.one` | API do provedor AnimeFire |
+| `ANIMEFIRE_SITE` | `https://animefire.one` | Origem enviada ao CDN do AnimeFire |
 | `REMUX_MAX_FILES` | `8`           | Máximo de mp4 no cache       |
 | `REMUX_MAX_BYTES` | `2147483648`  | Tamanho máximo do cache (2 GB) |
 | `SUBS_MAX_FILES`  | `40`          | Máximo de `.vtt` no cache de legendas |
@@ -117,6 +120,45 @@ winget install Gyan.FFmpeg
   Só dá erro quando os dois falham.
 - O Anime Tosho ignora a categoria do nyaa (Legendado/Raw): ele não tem esse filtro.
 
+## AnimeFire (episódios HLS indexados)
+
+O botão **AnimeFire** na barra do topo abre o índice do `animefire.one` como um
+provedor de episódios, ao lado do fluxo de torrents:
+
+- **Busca** (`/api/animefire/search?q=&page=`) no catálogo do site: cartões com
+  capa, título, áudio (Dublado / Legendado / Dublado & Legendado) e ano.
+- **Ficha do anime**: sinopse, gêneros, nota, temporadas e a grade de episódios
+  (uma aba por temporada, numeração local, título e still quando há).
+- **Clique no episódio** abre o mesmo player modal: as faixas de áudio aparecem
+  como botões em `#files` (Dublado / Legendado, conforme disponibilidade) e um
+  seletor de qualidade alimentado pelos níveis do master (`Auto`, `480p`, `720p`,
+  `1080p`).
+- A ficha do torrent (AniList) ganha o botão **Abrir no AnimeFire →**, que busca
+  o mesmo título no índice e cai na ficha do provedor.
+- Episódio sem faixa disponível (`is_offline`) fica fora da lista de áudios.
+
+Os streams são HLS servidos por CDN de terceiros (ex.: `akumast.net`) com
+`Access-Control-Allow-Origin` restrito ao `animefire.one`, por isso o navegador
+não pode buscá-los direto de outro domínio. O servidor faz o proxy:
+
+```
+GET /api/animefire/hls/:episodeId/:audio            master (.m3u8)
+GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
+```
+
+- O proxy resolve o master a partir da URL guardada no episódio, busca no CDN com
+  `Referer`/`Origin` do site original e reescreve todas as URIs (inclusive
+  `#EXT-X-MAP:URI="…"`) para continuarem em `?u=`.
+- `?u=` só é aceito quando o alvo continua no **mesmo host e no mesmo diretório
+  do token** do stream (`/i/<token>/…`) — não é proxy aberto.
+- Playlist sai como `application/vnd.apple.mpegurl`; segmentos passam com o
+  `Content-Type` original e `Range` (206) repassado.
+- O player usa `hls.js` servido localmente em `/vendor/hls.min.js`; em navegador
+  sem MSE cai no HLS nativo (Safari).
+- O caminho do stream é opaco por episódio e a URL é estável para o mesmo
+  episódio; o master lista as qualidades de verdade e o payload traz
+  `qualities` para exibição.
+
 ## Streaming e cache
 
 - `mp4`/`webm` vão direto pelo `/api/stream` (com `Range` e seeking).
@@ -188,6 +230,10 @@ winget install Gyan.FFmpeg
 | `GET /api/subs/:hash/:idx/:track/status` | estado, porcentagem e ETA da extração |
 | `GET /api/subs/:hash/:idx/:track.vtt` | o `.vtt` extraído (`text/vtt`) |
 | `GET /api/health` | status + flag `ffmpeg` |
+| `GET /api/animefire/search?q=&page=1` | busca de animes no AnimeFire |
+| `GET /api/animefire/anime/:id` | ficha do AnimeFire (temporadas, episódios, gêneros) |
+| `GET /api/animefire/episode/:id` | streams do episódio com o caminho do proxy |
+| `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |
 
 ## Estrutura
 
@@ -201,6 +247,7 @@ anime-desk/
 │  ├─ kitsu.js        # fonte reserva do catálogo
 │  ├─ nyaa.js         # scraping + normalização + cache
 │  ├─ animetosho.js   # segundo provedor de busca (magnet, seeds, data)
+│  ├─ animefire.js    # provedor de episódios: busca, ficha, HLS + proxy
 │  ├─ search.js       # roda os provedores, deduplica por info hash, ordena
 │  ├─ ffmpeg.js       # descobre o binário do ffmpeg
 │  ├─ remux.js        # fila de conversão + cache em data/remux
