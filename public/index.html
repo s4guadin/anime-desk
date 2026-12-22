@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="/style.css?v=18" />
+  <link rel="stylesheet" href="/style.css?v=19" />
 </head>
 <body>
   <header class="topbar">
@@ -14,7 +14,6 @@
       <button type="submit">Buscar</button>
     </form>
     <button class="ghost" id="home-btn" type="button">Início</button>
-    <button class="ghost" id="af-btn" type="button">AnimeFire</button>
   </header>
 
   <main>
@@ -75,32 +74,6 @@
       <p id="release-status" class="status"></p>
       <div id="releases" class="releases"></div>
     </section>
-
-    <section id="af-view" class="hidden">
-      <div id="af-search-box">
-        <button id="af-top-back" class="ghost back" type="button">← Voltar</button>
-        <form id="af-form" autocomplete="off">
-          <input id="af-q" placeholder="Buscar anime no AnimeFire..." aria-label="Buscar no AnimeFire" />
-          <button type="submit">Buscar</button>
-        </form>
-        <p id="af-status" class="status"></p>
-        <div id="af-results" class="af-grid"></div>
-        <div id="af-pager" class="af-pager"></div>
-      </div>
-
-      <div id="af-anime" class="hidden">
-        <button id="af-back" class="ghost back" type="button">← Resultados</button>
-        <div id="af-head" class="anime-head hidden"></div>
-        <section class="episode-view">
-          <div class="episode-top">
-            <h3>Episódios</h3>
-            <div id="af-season-tabs" class="season-tabs"></div>
-            <p id="af-episode-meta" class="episode-meta"></p>
-          </div>
-          <div id="af-episodes" class="episode-grid"></div>
-        </section>
-      </div>
-    </section>
   </main>
 
   <div id="player" class="modal hidden">
@@ -130,6 +103,6 @@
   </div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
 </body>
 </html>

@@ -378,6 +378,19 @@ app.get('/api/animefire/search', async (req, res) => {
   }
 });
 
+app.get('/api/animefire/match', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.status(400).json({ error: 'parâmetro q é obrigatório' });
+
+  try {
+    const data = await animefire.match(q);
+    if (!data) return res.status(404).json({ error: 'anime não encontrado no AnimeFire' });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
 app.get('/api/animefire/anime/:id', async (req, res) => {
   if (!animefire.safeId(req.params.id)) {
     return res.status(400).json({ error: 'id inválido' });

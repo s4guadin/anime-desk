@@ -120,21 +120,25 @@ winget install Gyan.FFmpeg
   Só dá erro quando os dois falham.
 - O Anime Tosho ignora a categoria do nyaa (Legendado/Raw): ele não tem esse filtro.
 
-## AnimeFire (episódios HLS indexados)
+## AnimeFire (host dos episódios)
 
-O botão **AnimeFire** na barra do topo abre o índice do `animefire.one` como um
-provedor de episódios, ao lado do fluxo de torrents:
+Todo anime aberto no catálogo (AniList) é casado pelo título com o índice do
+`animefire.one` (`GET /api/animefire/match?q=`). Quando casa, o AnimeFire é o
+host da grade de episódios:
 
-- **Busca** (`/api/animefire/search?q=&page=`) no catálogo do site: cartões com
-  capa, título, áudio (Dublado / Legendado / Dublado & Legendado) e ano.
-- **Ficha do anime**: sinopse, gêneros, nota, temporadas e a grade de episódios
-  (uma aba por temporada, numeração local, título e still quando há).
-- **Clique no episódio** abre o mesmo player modal: as faixas de áudio aparecem
-  como botões em `#files` (Dublado / Legendado, conforme disponibilidade) e um
-  seletor de qualidade alimentado pelos níveis do master (`Auto`, `480p`, `720p`,
+- **Grade organizada pelo provedor**: uma aba por temporada (`T1`, `T2`…),
+  episódios em ordem crescente de número, título do episódio e **still próprio
+  de cada episódio** (não repete a capa do anime; a capa só é o fallback).
+- **Clique no episódio** abre o player modal com o stream HLS do AnimeFire. As
+  faixas de áudio viram botões em `#files` (Dublado / Legendado, só as online) e
+  o seletor de **Qualidade** vem dos níveis do master (`Auto`, `480p`, `720p`,
   `1080p`).
-- A ficha do torrent (AniList) ganha o botão **Abrir no AnimeFire →**, que busca
-  o mesmo título no índice e cai na ficha do provedor.
+- **Lista do episódio** (atrás do player): a linha `animefire` (chip `HLS`,
+  botão **Assistir** e link para a ficha no site) e, quando a numeração bate, os
+  releases de torrent do mesmo `temporada:episódio`.
+- **Filmes e especiais** dos releases continuam no bloco `Filmes e especiais`.
+- Sem correspondência no AnimeFire, a grade volta a ser montada pelos releases
+  (TVmaze/AniList/`season-offsets.json`), como antes.
 - Episódio sem faixa disponível (`is_offline`) fica fora da lista de áudios.
 
 Os streams são HLS servidos por CDN de terceiros (ex.: `akumast.net`) com
@@ -231,6 +235,7 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/subs/:hash/:idx/:track.vtt` | o `.vtt` extraído (`text/vtt`) |
 | `GET /api/health` | status + flag `ffmpeg` |
 | `GET /api/animefire/search?q=&page=1` | busca de animes no AnimeFire |
+| `GET /api/animefire/match?q=` | melhor correspondência pelo título já com episódios (temporada, número, título, still, áudio) |
 | `GET /api/animefire/anime/:id` | ficha do AnimeFire (temporadas, episódios, gêneros) |
 | `GET /api/animefire/episode/:id` | streams do episódio com o caminho do proxy |
 | `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |

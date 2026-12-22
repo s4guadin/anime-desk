@@ -112,6 +112,62 @@ export async function search(q, { page = 1 } = {}) {
   });
 }
 
+function normalizeTitle(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Busca pelo título e devolve a ficha do melhor candidato já com os episódios
+ * (id, temporada, número, título, áudio) — é o que o cliente usa para montar a
+ * grade e tocar o vídeo.
+ */
+export async function match(q) {
+  const query = String(q || '').trim();
+  if (!query) return null;
+
+  const key = `match|${query}`;
+  const hit = cached(key);
+  if (hit) return hit;
+
+  const found = await search(query, { page: 1 });
+  if (!found.results.length) return remember(key, null);
+
+  const want = normalizeTitle(query);
+  const score = (title) => {
+    const name = normalizeTitle(title);
+    if (name === want) return 0;
+    if (name.startsWith(want) || want.startsWith(name)) return 1;
+    if (name.includes(want) || want.includes(name)) return 2;
+    return 3;
+  };
+  const best = found.results.slice().sort((a, b) => score(a.title) - score(b.title))[0];
+
+  const detail = await anime(best.id);
+  if (!detail) return remember(key, null);
+
+  return remember(key, {
+    id: detail.id,
+    title: detail.title,
+    audio: detail.audio,
+    cover: detail.cover,
+    year: detail.year,
+    seasons: detail.seasons,
+    episodes: detail.episodes.map((ep) => ({
+      id: ep.id,
+      season: ep.season,
+      number: ep.number,
+      title: ep.title,
+      audio: ep.audio,
+      still: ep.still || '',
+    })),
+  });
+}
+
 /** Ficha do anime: temporadas e episódios. */
 export async function anime(id) {
   const key = `anime|${id}`;
