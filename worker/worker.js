@@ -15,6 +15,10 @@
  *   GET /api/manga?q=&genre=&type=&status=&sort=&page=   catálogo de mangás
  *   GET /api/manga/work/:slug                       ficha + capítulos
  *   GET /api/manga/chapter/:chapterId               páginas do capítulo
+ *   POST /api/auth/register                         cria perfil: JSON { name, password }
+ *   POST /api/auth/login                            entra: JSON { name, password } -> { token, profile }
+ *   GET /api/auth/me                                perfil da sessão (Authorization: Bearer <token>)
+ *   POST /api/auth/logout                           encerra a sessão
  *
  * A lógica de catálogo e a reescrita das playlists vivem em
  * `shared/animefire-core.js`, compartilhadas com o servidor Node. Aqui fica o
@@ -39,6 +43,20 @@ import {
   validateComment,
 } from '../shared/comments.js';
 import { createNexus } from '../shared/nexus-core.js';
+import {
+  AUTH_MAX_ATTEMPTS,
+  AUTH_WINDOW_MS,
+  SESSION_TTL_MS,
+  bearerToken,
+  buildAccountRecord,
+  hashSessionToken,
+  makeSessionToken,
+  parseAccountRecord,
+  publicProfile,
+  validateLogin,
+  validateRegister,
+  verifyPassword,
+} from '../shared/accounts.js';
 
 const provider = createAnimefire();
 const manga = createNexus();
@@ -62,7 +80,7 @@ function corsFor(request) {
     headers.set('Vary', 'Origin');
   }
   headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');
+  headers.set('Access-Control-Allow-Headers', 'Range, Content-Type, Authorization');
   headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
   return headers;
 }
@@ -196,6 +214,137 @@ async function addComment(request, env, animeId) {
   return jsonResponse(request, { comment, total: next.length }, 201);
 }
 
+/* ---------- contas (perfil nome + senha) ---------- */
+
+const ACCOUNT_PREFIX = 'acct:';
+const SESSION_PREFIX = 'sess:';
+const AUTH_RATE_PREFIX = 'auth-rate:';
+const SESSION_TTL_SECONDS = Math.max(60, Math.floor(SESSION_TTL_MS / 1000));
+
+function accountsKv(env) {
+  if (env && env.ACCOUNTS && typeof env.ACCOUNTS.get === 'function') return env.ACCOUNTS;
+  return commentsKv(env);
+}
+
+async function readJsonBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+async function putSession(kv, accountKey) {
+  const token = makeSessionToken();
+  const tokenHash = await hashSessionToken(token);
+  await kv.put(
+    SESSION_PREFIX + tokenHash,
+    JSON.stringify({ key: accountKey, createdAt: Date.now() }),
+    { expirationTtl: SESSION_TTL_SECONDS },
+  );
+  return token;
+}
+
+async function sessionFor(kv, request) {
+  const token = bearerToken(request.headers.get('Authorization'));
+  if (!token) return null;
+  const tokenHash = await hashSessionToken(token);
+  let session = null;
+  try {
+    session = JSON.parse((await kv.get(SESSION_PREFIX + tokenHash)) || 'null');
+  } catch {
+    session = null;
+  }
+  if (!session || !session.key) return null;
+  const account = parseAccountRecord(await kv.get(ACCOUNT_PREFIX + session.key));
+  if (!account) return null;
+  return { tokenHash, account };
+}
+
+async function registerAccount(request, kv) {
+  const body = await readJsonBody(request);
+  if (!body) return jsonResponse(request, { error: 'json inválido' }, 400);
+
+  const check = validateRegister(body);
+  if (!check.ok) return jsonResponse(request, { error: check.error }, check.status);
+
+  if (parseAccountRecord(await kv.get(ACCOUNT_PREFIX + check.key))) {
+    return jsonResponse(request, { error: 'esse nome já está em uso' }, 409);
+  }
+
+  const record = await buildAccountRecord({ name: check.name, key: check.key, password: check.password });
+  await kv.put(ACCOUNT_PREFIX + check.key, JSON.stringify(record));
+  const token = await putSession(kv, check.key);
+  return jsonResponse(request, { token, profile: publicProfile(record) }, 201);
+}
+
+async function loginAccount(request, kv) {
+  const body = await readJsonBody(request);
+  if (!body) return jsonResponse(request, { error: 'json inválido' }, 400);
+
+  const check = validateLogin(body);
+  if (!check.ok) return jsonResponse(request, { error: check.error }, check.status);
+
+  const ipHash = await hashIp(request.headers.get('CF-Connecting-IP') || 'anon');
+  const rateKey = AUTH_RATE_PREFIX + ipHash;
+  const now = Date.now();
+  let rate = null;
+  try {
+    rate = JSON.parse((await kv.get(rateKey)) || 'null');
+  } catch {
+    rate = null;
+  }
+  if (!rate || typeof rate.since !== 'number' || now - rate.since > AUTH_WINDOW_MS) {
+    rate = { since: now, count: 0 };
+  }
+  if (rate.count >= AUTH_MAX_ATTEMPTS) {
+    return jsonResponse(request, { error: 'muitas tentativas; tente de novo em instantes' }, 429);
+  }
+  rate.count += 1;
+  await kv.put(rateKey, JSON.stringify(rate), {
+    expirationTtl: Math.max(60, Math.ceil(AUTH_WINDOW_MS / 1000)),
+  });
+
+  const record = parseAccountRecord(await kv.get(ACCOUNT_PREFIX + check.key));
+  if (!record) return jsonResponse(request, { error: 'nome ou senha inválidos' }, 401);
+  if (!(await verifyPassword(check.password, record))) {
+    return jsonResponse(request, { error: 'nome ou senha inválidos' }, 401);
+  }
+
+  const token = await putSession(kv, check.key);
+  return jsonResponse(request, { token, profile: publicProfile(record) });
+}
+
+async function routeAuth(request, env, path) {
+  const kv = accountsKv(env);
+  if (!kv) return jsonResponse(request, { error: 'contas indisponíveis' }, 503);
+
+  if (path === '/api/auth/register') {
+    if (request.method !== 'POST') return jsonResponse(request, { error: 'método não permitido' }, 405);
+    return registerAccount(request, kv);
+  }
+  if (path === '/api/auth/login') {
+    if (request.method !== 'POST') return jsonResponse(request, { error: 'método não permitido' }, 405);
+    return loginAccount(request, kv);
+  }
+  if (path === '/api/auth/me') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return jsonResponse(request, { error: 'método não permitido' }, 405);
+    }
+    const session = await sessionFor(kv, request);
+    if (!session) return jsonResponse(request, { error: 'sessão inválida' }, 401);
+    return jsonResponse(request, { profile: publicProfile(session.account) });
+  }
+  if (path === '/api/auth/logout') {
+    if (request.method !== 'POST') return jsonResponse(request, { error: 'método não permitido' }, 405);
+    const token = bearerToken(request.headers.get('Authorization'));
+    if (token) await kv.delete(SESSION_PREFIX + (await hashSessionToken(token)));
+    return jsonResponse(request, { ok: true });
+  }
+
+  return jsonResponse(request, { error: 'rota inexistente' }, 404);
+}
+
 /* ---------- roteador ---------- */
 
 async function route(request, env = {}) {
@@ -233,6 +382,14 @@ async function route(request, env = {}) {
       }
     }
     return jsonResponse(request, { error: 'método não permitido' }, 405);
+  }
+
+  if (p.startsWith('/api/auth/')) {
+    try {
+      return await routeAuth(request, env, p);
+    } catch (err) {
+      return jsonResponse(request, { error: err?.message || 'erro interno' }, 500);
+    }
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {

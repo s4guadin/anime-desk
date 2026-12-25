@@ -6,7 +6,9 @@ filtros, página do anime com temporadas e episódios organizados, player HLS no
 navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
 comentários por anime. Tem também a aba **Mangás**, alimentada pelo catálogo
 público do **Nexus** (`nexusmangas.com`): busca, filtros, ficha da obra e
-leitor de capítulos (páginas webp em leitura vertical, ou texto em novels).
+leitor de capítulos (páginas webp em leitura vertical, ou texto em novels). E o
+**Perfil** (nome + senha): cria perfil, entra, mantém a sessão salva no
+navegador e, se a senha for perdida, manda a pessoa para o Discord do site.
 
 ## Stack
 
@@ -26,8 +28,11 @@ leitor de capítulos (páginas webp em leitura vertical, ou texto em novels).
 - `shared/nexus-core.js`: provedor de mangás (PostgREST do Supabase do Nexus +
   edge function `read-chapter`), compartilhado entre o Node (`src/nexus.js`) e o
   Worker (`worker/worker.js`)
-- `tests/` com `node --test` (sem dependências): núcleo, Worker, comentários e
-  `public/library.js`
+- `shared/accounts.js`: regras de conta (nome, senha, PBKDF2-SHA256, token de
+  sessão), usadas pelo Node (`src/accounts.js`, `data/accounts.json`) e pelo
+  Worker (KV `ACCOUNTS`; sem ele, cai no KV `COMMENTS`)
+- `tests/` com `node --test` (sem dependências): núcleos, Worker, comentários,
+  contas, mangás e `public/library.js`
 
 ## Instalação
 
@@ -48,6 +53,7 @@ Variáveis de ambiente:
 | `NEXUS_SUPABASE`| `https://supabase.nexusmangas.com` | Base do Supabase do Nexus (mangás) |
 | `NEXUS_ASSETS`  | `https://assets.nexusmangas.com`   | CDN de capas e páginas de mangá |
 | `NEXUS_ANON_KEY`| chave anônima pública do Nexus     | Enviada no `apikey`/`Authorization` |
+| `ANIME_DESK_DISCORD` | vazio no local        | Convite do Discord do site; vira `window.ANIME_DESK_DISCORD` no build de Pages (usado no "Esqueci minha senha") |
 
 ## Background
 
@@ -163,6 +169,40 @@ cache em memória de 5 minutos. Capas e páginas ficam em
 - O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
   (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
 
+## Perfil (nome + senha)
+
+Aba **Perfil** (botão no topo; mostra o nome quando há sessão). Sem e-mail, sem
+serviço externo: nome e senha apenas.
+
+- **Criar perfil**: aba **Criar perfil** no cartão de entrada. Nome de 3 a 20
+  caracteres (letras com acento, números, espaço, `.`, `-`, `_`); a chave da
+  conta é o nome em minúsculas (então `Ana` e `ana` são o mesmo perfil). Senha
+  de 6 a 100 caracteres, repetida no campo de confirmação. Nome já usado
+  devolve 409 (`esse nome já está em uso`). Criar o perfil já entra.
+- **Entrar**: aba **Entrar** com nome + senha; credencial errada devolve sempre
+  `nome ou senha inválidos` (não diz se o nome existe). Depois de 20 tentativas
+  em 1 minuto pelo mesmo IP, a rota responde 429.
+- **Sessão**: o servidor devolve um token aleatório de 64 hex (`Bearer`); o
+  navegador guarda `{ token, profile }` em `localStorage["anime-desk-account"]`
+  e revalida em `GET /api/auth/me` ao abrir o site. O servidor guarda só o
+  SHA-256 do token, com validade de 30 dias. **Sair** apaga a sessão nos dois
+  lados.
+- **Tela do perfil**: inicial do nome em avatar, nome, data de criação e
+  contadores locais (favoritos de anime e de mangá, animes em andamento,
+  mangás em leitura), botões **♥ Minha lista** e **Sair**.
+- **Esqueci minha senha**: o link **Esqueci minha senha · Discord** leva
+  (redireciona) para o convite do Discord do site, onde a recuperação é
+  combinada. O endereço vem de `window.ANIME_DESK_DISCORD`
+  (`ANIME_DESK_DISCORD=... npm run pages` no build; `public/config.js` no
+  local). Sem endereço configurado, o clique mostra o aviso de que o link
+  ainda não foi configurado.
+- **Senha**: nunca é guardada nem devolvida; vira `{ salt, hash, iterations }`
+  com PBKDF2-SHA256 (100.000 iterações, sal de 16 bytes) em `shared/accounts.js`.
+  O perfil público na API é só `{ name, createdAt }`.
+- **Onde mora**: no Worker, KV `ACCOUNTS` (chaves `acct:<nome>` e
+  `sess:<sha256(token)>`; `wrangler.toml`); no servidor Node,
+  `data/accounts.json` (contas + sessões, fora do git).
+
 ## Comentários
 
 - Seção **Comentários** no fim da página do anime (por `animeId`): lista com
@@ -246,6 +286,10 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/manga?q=&genre=&type=&status=&sort=&page=1` | catálogo de mangás (Nexus), 30 por página |
 | `GET /api/manga/work/:slug` | ficha do mangá (slug ou UUID) + capítulos |
 | `GET /api/manga/chapter/:chapterId` | páginas do capítulo, vizinhos e lista da obra |
+| `POST /api/auth/register` | cria perfil: JSON `{ name, password }` → `{ token, profile }` (201) |
+| `POST /api/auth/login` | entra: JSON `{ name, password }` → `{ token, profile }` |
+| `GET /api/auth/me` | perfil da sessão (`Authorization: Bearer <token>`) |
+| `POST /api/auth/logout` | encerra a sessão do token enviado |
 
 ## Estrutura
 
@@ -256,18 +300,20 @@ anime-desk/
 ├─ shared/
 │  ├─ animefire-core.js    # provedor + normalização + regras do proxy HLS
 │  ├─ nexus-core.js        # provedor de mangás (PostgREST + read-chapter)
+│  ├─ accounts.js          # regras de perfil (nome, senha PBKDF2, sessão)
 │  ├─ comments.js          # validação/limpeza de comentários + hash de IP
 │  ├─ decades.js           # seleção pura das fileiras por década
 │  └─ decades-data.js      # snapshot do catálogo por década (gerado)
 ├─ src/
 │  ├─ animefire.js         # invólucro Node do núcleo (node:stream)
 │  ├─ nexus.js             # instância Node do provedor de mangás
+│  ├─ accounts.js          # contas locais (data/accounts.json)
 │  └─ comments.js          # store local de comentários (data/comments.json)
 ├─ worker/
 │  ├─ worker.js            # invólucro Worker: CORS, rotas, Response em stream, comentários no KV
 │  └─ wrangler.toml        # binding COMMENTS (KV)
 ├─ public/
-│  ├─ index.html           # home, catálogo, Minha lista, mangás, leitor, página do anime (com comentários) e player
+│  ├─ index.html           # home, catálogo, Minha lista, perfil, mangás, leitor, página do anime (com comentários) e player
 │  ├─ bg.svg               # background personalizado (cena noturna original)
 │  ├─ config.js            # base da API (vazio no local; gerado no build)
 │  ├─ library.js           # favoritos, "continuar assistindo" e mangás (localStorage)
@@ -282,6 +328,7 @@ anime-desk/
 │  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
 │  ├─ decades.test.mjs     # seleção por década + coerência do dataset
 │  ├─ nexus.test.mjs       # provedor de mangás (list/work/chapter, fetch stub)
+│  ├─ accounts.test.mjs    # contas: regras, PBKDF2, Worker+KV e store local
 │  └─ library.test.mjs     # favoritos/progresso de anime e mangá em localStorage (vm)
 └─ deploy/
    └─ cloudflare-tunnel.ps1
@@ -293,7 +340,7 @@ anime-desk/
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (68 testes, sem dependências)
+npm test         # node --test tests/  (77 testes, sem dependências)
 npm run decades  # regenera shared/decades-data.js (varre ~117 páginas)
 ```
 
@@ -318,6 +365,12 @@ Cloudflare Worker como backend.
 - Comentários no Worker usam o KV `COMMENTS` (namespace criado uma vez com
   `npx wrangler@4.176.1 kv namespace create COMMENTS --update-config`; o id
   fica no `wrangler.toml`).
+- Contas usam o KV `ACCOUNTS` (criado do mesmo jeito com
+  `npx wrangler@4.176.1 kv namespace create ACCOUNTS --update-config`). Sem o
+  binding `ACCOUNTS`, o Worker cai no `COMMENTS` para não derrubar as contas;
+  as chaves têm prefixos próprios (`acct:` e `sess:`).
+- O link do Discord usado na recuperação de perfil vai no build:
+  `ANIME_DESK_DISCORD=https://discord.gg/xxxx npm run pages`.
 
 ```bash
 ANIME_DESK_API=https://anime-desk-proxy.saguasclient.workers.dev npm run pages
@@ -379,7 +432,12 @@ O script sobe o servidor se precisar e abre um quick tunnel
 - Favoritos e progresso são por navegador/perfil: não sincronizam entre
   dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
   `anime-desk-manga-favorites`, `anime-desk-manga-progress`,
-  `anime-desk-audio`, `anime-desk-comment-name`.
+  `anime-desk-audio`, `anime-desk-comment-name`, `anime-desk-account`
+  (token + nome do perfil logado).
+- Contas são locais ao site (KV/JSON): não há e-mail, verificação nem
+  recuperação automática de senha — quem perde a senha é levado ao Discord do
+  site. Não existe sincronização entre contas e os favoritos/progresso locais
+  do navegador.
 - Os mangás vêm do catálogo público do Nexus (PostgREST + edge `read-chapter`
   do Supabase deles) com a chave anônima que o próprio site publica no bundle;
   o app só lê. Capas/páginas são carregadas direto de

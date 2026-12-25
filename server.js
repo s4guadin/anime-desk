@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import * as animefire from './src/animefire.js';
 import * as manga from './src/nexus.js';
 import { createCommentStore } from './src/comments.js';
+import { createAccountStore } from './src/accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const comments = createCommentStore(path.join(__dirname, 'data', 'comments.json'));
+const accounts = createAccountStore(path.join(__dirname, 'data', 'accounts.json'));
 
 const app = express();
 
@@ -131,6 +133,46 @@ app.get('/api/manga/chapter/:id', async (req, res) => {
     res.json(data);
   } catch (err) {
     res.status(502).json({ error: err.message });
+  }
+});
+
+/** Contas: criar perfil (nome + senha), entrar, sessão atual e sair. */
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const out = await accounts.register(req.body);
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.status(201).json({ token: out.token, profile: out.profile });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const out = await accounts.login(req.body, req.ip);
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.json({ token: out.token, profile: out.profile });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const out = await accounts.me(req.headers.authorization);
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.json({ profile: out.profile });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    await accounts.logout(req.headers.authorization);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

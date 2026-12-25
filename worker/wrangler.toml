@@ -10,3 +10,8 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "COMMENTS"
 id = "775aee5da3a240ee9efd804370778714"
+
+# Contas (perfil nome + senha e sessões) da aba Perfil.
+[[kv_namespaces]]
+binding = "ACCOUNTS"
+id = "afee72d6af46462daa0480036da4e866"
