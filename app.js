@@ -55,6 +55,7 @@ const els = {
   authListBtn: $('#auth-list-btn'),
   authLogout: $('#auth-logout'),
   mangaBtn: $('#manga-btn'),
+  nsfwBtn: $('#nsfw-btn'),
   mangaView: $('#manga-view'),
   mangaBack: $('#manga-back'),
   mangaContinue: $('#manga-continue'),
@@ -120,6 +121,25 @@ const els = {
 
 const HERO_INTERVAL = 9000;
 const AUDIO_PREF = 'anime-desk-audio';
+const NSFW_PREF = 'anime-desk-nsfw';
+
+// NSFW vem ativo por padrão; só o valor explícito '0' desliga.
+function readNsfwPref() {
+  try {
+    const raw = localStorage.getItem(NSFW_PREF);
+    return raw === null ? true : raw !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function saveNsfwPref(on) {
+  try {
+    localStorage.setItem(NSFW_PREF, on ? '1' : '0');
+  } catch {
+    /* storage indisponível */
+  }
+}
 
 function readAudioPref() {
   try {
@@ -150,6 +170,7 @@ const state = {
   currentPlay: null,
   lastSaveAt: 0,
   audioPref: readAudioPref(),
+  nsfwEnabled: readNsfwPref(),
   comments: [],
   commentsAnimeId: null,
   auth: { token: '', profile: null, mode: 'login', busy: false },
@@ -1326,6 +1347,43 @@ function mangaTypeLabel(type) {
   return MANGA_TYPE_LABEL[type] || type || '';
 }
 
+/* ---------- NSFW (liga/desliga, ativo por padrão; esconde obras 18+ do Nexus) ---------- */
+
+function syncNsfwButton() {
+  if (!els.nsfwBtn) return;
+  const on = state.nsfwEnabled;
+  els.nsfwBtn.textContent = on ? 'NSFW ON' : 'NSFW OFF';
+  els.nsfwBtn.classList.toggle('active', on);
+  els.nsfwBtn.setAttribute('aria-pressed', String(on));
+  els.nsfwBtn.title = on
+    ? 'Conteúdo adulto (18+) visível — clique para desativar'
+    : 'Conteúdo adulto (18+) oculto — clique para ativar';
+}
+
+function applyNsfwChange() {
+  if (!state.nsfwEnabled && state.chapter && state.mangaWork?.nsfw) closeReader();
+  if (state.mangaWork && !els.mangaWorkView.classList.contains('hidden')) renderMangaWork();
+  if (!els.mangaView.classList.contains('hidden')) {
+    state.manga.page = 1;
+    renderMangaContinue();
+    loadManga();
+  }
+  if (!els.listView.classList.contains('hidden')) renderListView();
+  if (!els.authView.classList.contains('hidden')) renderAuth();
+}
+
+function setNsfw(enabled) {
+  const on = Boolean(enabled);
+  if (state.nsfwEnabled === on) {
+    syncNsfwButton();
+    return;
+  }
+  state.nsfwEnabled = on;
+  saveNsfwPref(on);
+  syncNsfwButton();
+  applyNsfwChange();
+}
+
 function fillMangaGenres(genres) {
   if (Array.isArray(genres)) state.mangaGenres = genres;
   const current = els.mangaGenre.value;
@@ -1358,6 +1416,7 @@ function mangaFavoriteButton(item) {
       year: item.year,
       status: item.status,
       type: item.type,
+      nsfw: Boolean(item.nsfw),
     });
     sync(on);
   });
@@ -1382,6 +1441,7 @@ function mangaCard(item, from = 'manga') {
   card.innerHTML = `
     <div class="poster-img" style="background-image:url('${escapeHtml(item.cover || '')}')">
       ${item.chaptersCount ? `<span class="poster-score">${escapeHtml(item.chaptersCount)} CAP</span>` : ''}
+      ${item.nsfw ? '<span class="nsfw-badge" title="Conteúdo adulto (18+)">18+</span>' : ''}
       <span class="poster-play" aria-hidden="true">▶</span>
     </div>
     <span class="poster-title">${escapeHtml(item.title)}</span>
@@ -1396,7 +1456,8 @@ function mangaCard(item, from = 'manga') {
 
 function renderMangaContinue() {
   if (!els.mangaContinue || !els.mangaContinueRow) return;
-  const progress = lib ? lib.getAllMangaProgress() : [];
+  const all = lib ? lib.getAllMangaProgress() : [];
+  const progress = all.filter((rec) => state.nsfwEnabled || !rec.nsfw);
   els.mangaContinue.classList.toggle('hidden', !progress.length);
   els.mangaContinueRow.innerHTML = '';
   if (!progress.length) return;
@@ -1413,6 +1474,7 @@ function renderMangaContinue() {
     card.innerHTML = `
       <div class="poster-img" style="background-image:url('${escapeHtml(rec.cover || '')}')">
         ${rec.number ? `<span class="poster-score">CAP ${escapeHtml(rec.number)}</span>` : ''}
+        ${rec.nsfw ? '<span class="nsfw-badge" title="Conteúdo adulto (18+)">18+</span>' : ''}
         <span class="poster-play" aria-hidden="true">▶</span>
       </div>
       <span class="poster-title">${escapeHtml(rec.title || 'Mangá')}</span>
@@ -1460,7 +1522,11 @@ async function loadManga() {
   els.mangaGrid.innerHTML = '';
   els.mangaPager.innerHTML = '';
 
-  const params = new URLSearchParams({ page: String(m.page), sort: m.sort });
+  const params = new URLSearchParams({
+    page: String(m.page),
+    sort: m.sort,
+    nsfw: state.nsfwEnabled ? '1' : '0',
+  });
   if (m.q) params.set('q', m.q);
   if (m.genre) params.set('genre', m.genre);
   if (m.type) params.set('type', m.type);
@@ -1548,6 +1614,23 @@ function renderMangaWork() {
   const w = state.mangaWork;
   if (!w) return;
 
+  if (w.nsfw && !state.nsfwEnabled) {
+    els.mangaWorkHead.classList.remove('hidden');
+    els.mangaWorkHead.classList.add('nsfw-blocked');
+    els.mangaWorkHead.innerHTML = `
+      <div class="nsfw-block">
+        <span class="nsfw-chip">18+ NSFW</span>
+        <h2>${escapeHtml(w.title)}</h2>
+        <p class="muted">Conteúdo adulto. O sistema NSFW está desativado, então esta obra e os capítulos ficam ocultos.</p>
+        <button id="manga-enable-nsfw" type="button" class="primary">Ativar NSFW e ver</button>
+      </div>`;
+    $('#manga-enable-nsfw')?.addEventListener('click', () => setNsfw(true));
+    els.mangaChapters.innerHTML = '';
+    els.mangaChaptersMeta.textContent = '';
+    els.mangaWorkStatus.textContent = '';
+    return;
+  }
+
   const meta = [
     mangaTypeLabel(w.type),
     w.year,
@@ -1572,7 +1655,7 @@ function renderMangaWork() {
     w.artist && w.artist !== w.author ? `Arte: ${w.artist}` : '',
   ].filter(Boolean).join(' · ');
 
-  els.mangaWorkHead.classList.remove('hidden');
+  els.mangaWorkHead.classList.remove('hidden', 'nsfw-blocked');
   els.mangaWorkHead.innerHTML = `
     <div class="anime-backdrop" style="background-image:url('${escapeHtml(w.cover || '')}')"></div>
     <div class="anime-cover" style="background-image:url('${escapeHtml(w.cover || '')}')"></div>
@@ -1581,6 +1664,7 @@ function renderMangaWork() {
       ${w.altTitle ? `<p class="muted">${escapeHtml(w.altTitle)}</p>` : ''}
       <p class="muted">${escapeHtml(meta || '—')}</p>
       <div class="chips">
+        ${w.nsfw ? '<span class="nsfw-chip" title="Conteúdo adulto (18+)">18+ NSFW</span>' : ''}
         ${(w.genres || []).map((genre) => `<button type="button" class="chip chip-link" data-manga-genre="${escapeHtml(genre)}" title="Ver mangás de ${escapeHtml(genre)}">${escapeHtml(genre)}</button>`).join('')}
       </div>
       ${credits ? `<p class="muted">${escapeHtml(credits)}</p>` : ''}
@@ -1606,6 +1690,7 @@ function renderMangaWork() {
       year: w.year,
       status: w.status,
       type: w.type,
+      nsfw: Boolean(w.nsfw),
     });
     favBtn.classList.toggle('active', on);
     favBtn.setAttribute('aria-pressed', String(on));
@@ -1712,6 +1797,7 @@ function closeReader() {
 
 async function openReader(chapterId) {
   if (!chapterId) return;
+  if (!state.nsfwEnabled && state.mangaWork?.nsfw) return;
   els.reader.classList.remove('hidden');
   document.body.classList.add('locked');
   els.readerBody.scrollTop = 0;
@@ -1772,6 +1858,7 @@ async function openReader(chapterId) {
         chapterId: data.chapter.id,
         number: data.chapter.number,
         chapterLabel: data.chapter.label,
+        nsfw: Boolean(state.mangaWork?.nsfw || data.work?.nsfw),
       });
       els.mangaContinue.classList.remove('hidden');
     }
@@ -2026,6 +2113,7 @@ if (DISCORD_URL) {
 }
 
 els.mangaBtn.addEventListener('click', () => openManga({}));
+els.nsfwBtn?.addEventListener('click', () => setNsfw(!state.nsfwEnabled));
 els.mangaBack.addEventListener('click', goHome);
 els.mangaWorkBack.addEventListener('click', () => {
   showView('manga');
@@ -2172,6 +2260,7 @@ const savedAccount = readSavedAccount();
 state.auth.token = savedAccount.token;
 state.auth.profile = savedAccount.profile;
 syncAuthButton();
+syncNsfwButton();
 if (state.auth.token) refreshAccount();
 
 loadHome();

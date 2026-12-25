@@ -7,9 +7,9 @@
  *                                  number, episodeTitle, audio, currentTime,
  *                                  duration, updatedAt }]  (um registro por anime)
  *   anime-desk-manga-favorites  [{ id, slug, title, cover, year, status, type,
- *                                  addedAt }]
+ *                                  nsfw, addedAt }]
  *   anime-desk-manga-progress   [{ workId, slug, title, cover, chapterId, number,
- *                                  chapterLabel, updatedAt }]  (um por obra)
+ *                                  chapterLabel, nsfw, updatedAt }]  (um por obra)
  *
  * Script clássico (sem módulo): expõe `window.AnimeDeskLibrary`.
  */
@@ -220,6 +220,7 @@
       year: Number.isInteger(year) && year > 1900 ? year : null,
       status: text(item.status),
       type: text(item.type),
+      nsfw: Boolean(item.nsfw),
       addedAt: num(item.addedAt) || Date.now(),
     };
   }
@@ -277,6 +278,7 @@
       chapterId,
       number: Math.max(0, Math.trunc(num(entry.number))),
       chapterLabel: text(entry.chapterLabel),
+      nsfw: Boolean(entry.nsfw),
       updatedAt: num(entry.updatedAt) || Date.now(),
     };
   }
