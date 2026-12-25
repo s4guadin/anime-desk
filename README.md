@@ -50,11 +50,10 @@ Variáveis de ambiente:
   superior direito para trocar quando quiser (teclas ← e → também; a troca
   manual reinicia o timer, e o autoplay pausa com o player aberto) e
   marcadores para pular de destaque.
-- **Continuar assistindo**: fileira local (não vem da API) com os animes em
-  andamento, capa, episódio e barra de progresso; clicar abre o episódio e
-  retoma do minuto salvo.
-- **Meus favoritos**: fileira local com os animes favoritados; clicar abre a
-  página do anime.
+- **Continuar assistindo**: única fileira local da home (não vem da API), só
+  com os animes em andamento — capa, episódio, barra de progresso e **✕**
+  para remover; clicar abre o episódio e retoma do minuto salvo. Favoritos
+  não aparecem na home: vivem só na aba **♥ Minha lista**.
 - **Barra de gêneros**: os 24 gêneros do catálogo (Ação, Aventura, Comédia…)
   abrem o catálogo já filtrado; **Todos** abre o catálogo completo.
 - **Fileiras** vindas dos carrosséis do AnimeFire: Novos episódios, Novos
@@ -74,7 +73,8 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
 `window.AnimeDeskLibrary`). Não há conta nem escrita no servidor.
 
 - **Aba Minha lista** (botão **♥ Minha lista** no topo): tela separada com
-  **Continuar assistindo** e **Favoritos**, contadores e estados vazios.
+  **Continuar assistindo** e **Favoritos** (a única fileira de favoritos do
+  site), contadores e estados vazios.
 - **Favoritar**: coração no cartão de anime (fileiras, catálogo, busca,
   favoritos e Minha lista) ou botão **♡ Favoritar / ♥ Nos favoritos** na
   página do anime. Desfavoritar é clicar no coração de novo. Guarda
@@ -95,7 +95,8 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
     o próximo episódio; no último episódio, o registro é removido.
   - Página do anime: botão **Continuar EP N · NN%**, barra de progresso nos
     cartões de episódio e `%` no rótulo do episódio.
-  - Home: fileira **Continuar assistindo** com barra e percentual.
+  - Home: fileira **Continuar assistindo** com barra e percentual (favoritos
+    ficam na aba Minha lista).
 - Storage corrompido, cheio ou indisponível (modo privado) é tratado como
   lista vazia; nenhuma função lança.
 

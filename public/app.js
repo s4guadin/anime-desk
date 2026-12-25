@@ -531,20 +531,11 @@ function renderLibraryRows() {
   if (!host) return;
   host.innerHTML = '';
 
+  // A home mostra só o que está em andamento; favoritos ficam na aba Minha lista.
   if (lib) {
     const progress = lib.getAllProgress().slice(0, 12);
     if (progress.length) {
       host.appendChild(buildLibraryRow('Continuar assistindo', '', progress.map(continueCard)));
-    }
-
-    const favorites = lib.getFavorites().slice(0, 20);
-    if (favorites.length) {
-      const label = favorites.length === 1 ? '1 anime' : `${favorites.length} animes`;
-      host.appendChild(buildLibraryRow(
-        'Meus favoritos',
-        label,
-        favorites.map((item) => posterCard(item, 'home')),
-      ));
     }
   }
 
