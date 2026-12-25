@@ -5,3 +5,8 @@ workers_dev = true
 
 # account_id não fica no repo: o wrangler usa a conta autenticada
 # (`npx wrangler login`) ou a variável CLOUDFLARE_ACCOUNT_ID no ambiente.
+
+# Comentários por anime (seção de comentários do site).
+[[kv_namespaces]]
+binding = "COMMENTS"
+id = "775aee5da3a240ee9efd804370778714"

@@ -3,7 +3,8 @@
 Catálogo e player de anime no estilo de site de streaming, com um provedor só:
 o **AnimeFire** (`animefire.one`). Home com destaques e fileiras, busca com
 filtros, página do anime com temporadas e episódios organizados, player HLS no
-navegador, favoritos e "continuar assistindo" (salvos no próprio navegador).
+navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
+comentários por anime.
 
 ## Stack
 
@@ -17,7 +18,10 @@ navegador, favoritos e "continuar assistindo" (salvos no próprio navegador).
 - `shared/animefire-core.js`: cliente, normalização e regras do proxy
   compartilhados entre o servidor Node (`src/animefire.js`) e o Cloudflare
   Worker (`worker/worker.js`) — uma implementação só
-- `tests/` com `node --test` (sem dependências): núcleo, Worker e
+- `shared/comments.js`: validação das regras de comentário, usada pelos dois
+  backends; no Worker os comentários ficam num KV (`COMMENTS`), no Node em
+  `data/comments.json`
+- `tests/` com `node --test` (sem dependências): núcleo, Worker, comentários e
   `public/library.js`
 
 ## Instalação
@@ -40,8 +44,12 @@ Variáveis de ambiente:
 ## Home
 
 - **Hero** com os destaques do AnimeFire (backdrop, título, ano, status, áudio
-  e sinopse), troca automática a cada 9s, botões **Ver episódios** e
-  **Assistir ep. 1**, e marcadores para pular de destaque.
+  e sinopse), troca automática a cada 9s com **crossfade suave de 0,9s**
+  (todos os slides ficam no DOM; o ativo aparece e o conteúdo sobe leve),
+  botões **Ver episódios** e **Assistir ep. 1**, setas **‹ / ›** no canto
+  superior direito para trocar quando quiser (teclas ← e → também; a troca
+  manual reinicia o timer, e o autoplay pausa com o player aberto) e
+  marcadores para pular de destaque.
 - **Continuar assistindo**: fileira local (não vem da API) com os animes em
   andamento, capa, episódio e barra de progresso; clicar abre o episódio e
   retoma do minuto salvo.
@@ -65,10 +73,16 @@ Variáveis de ambiente:
 Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
 `window.AnimeDeskLibrary`). Não há conta nem escrita no servidor.
 
-- **Favoritar**: coração no cartão de anime (fileiras, catálogo, busca e
-  favoritos) ou botão **♡ Favoritar / ♥ Nos favoritos** na página do anime.
-  Guarda `{ id, title, cover, year, status, audio, addedAt }`; até 200 itens,
-  mais recente primeiro.
+- **Aba Minha lista** (botão **♥ Minha lista** no topo): tela separada com
+  **Continuar assistindo** e **Favoritos**, contadores e estados vazios.
+- **Favoritar**: coração no cartão de anime (fileiras, catálogo, busca,
+  favoritos e Minha lista) ou botão **♡ Favoritar / ♥ Nos favoritos** na
+  página do anime. Desfavoritar é clicar no coração de novo. Guarda
+  `{ id, title, cover, year, status, audio, addedAt }`; até 200 itens, mais
+  recente primeiro.
+- **Remover de continuar assistindo**: botão **✕** no canto do cartão (na
+  fileira da home e na aba Minha lista) chama `clearProgress(animeId)`; o
+  anime some da lista na hora e o progresso daquele anime é apagado.
 - **Progresso**: um registro por anime em `anime-desk-progress`
   (`{ animeId, animeTitle, cover, episodeId, season, number, episodeTitle,
   audio, currentTime, duration, updatedAt }`), até 60 animes.
@@ -84,6 +98,22 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
   - Home: fileira **Continuar assistindo** com barra e percentual.
 - Storage corrompido, cheio ou indisponível (modo privado) é tratado como
   lista vazia; nenhuma função lança.
+
+## Comentários
+
+- Seção **Comentários** no fim da página do anime (por `animeId`): lista com
+  nome, data/hora (pt-BR) e texto, mais recente primeiro, e formulário com
+  **Seu nome** (até 40 caracteres, fica salvo em
+  `localStorage["anime-desk-comment-name"]` para pré-preencher) e o
+  comentário (3–1000 caracteres).
+- Texto é guardado cru e escapado na renderização (sem HTML executável);
+  caracteres de controle são removidos e espaços normalizados.
+- Limites: 200 comentários por anime (os mais antigos caem), 1 envio a cada
+  15s por IP (o IP vira só um hash de 16 hex no KV, não é guardado), corpo
+  JSON limitado a 16 KB.
+- Onde mora: no site publicado, KV `COMMENTS` do Worker (`wrangler.toml`);
+  no servidor Node, `data/comments.json` (fora do git). Sem o binding, a rota
+  responde 503 e a página mostra "comentários indisponíveis" na lista.
 
 ## Catálogo e busca
 
@@ -146,6 +176,8 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/anime/:id` | ficha do anime (temporadas, episódios, gêneros) |
 | `GET /api/episode/:id` | streams do episódio com o caminho do proxy |
 | `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |
+| `GET /api/comments/:animeId` | comentários do anime (mais recente primeiro) |
+| `POST /api/comments/:animeId` | envia comentário: JSON `{ name, text }` |
 
 ## Estrutura
 
@@ -154,33 +186,38 @@ anime-desk/
 ├─ package.json
 ├─ server.js               # rotas HTTP Express e proxy (Node)
 ├─ shared/
-│  └─ animefire-core.js    # provedor + normalização + regras do proxy HLS
+│  ├─ animefire-core.js    # provedor + normalização + regras do proxy HLS
+│  └─ comments.js          # validação/limpeza de comentários + hash de IP
 ├─ src/
-│  └─ animefire.js         # invólucro Node do núcleo (node:stream)
+│  ├─ animefire.js         # invólucro Node do núcleo (node:stream)
+│  └─ comments.js          # store local de comentários (data/comments.json)
 ├─ worker/
-│  ├─ worker.js            # invólucro Worker: CORS, rotas, Response em stream
-│  └─ wrangler.toml
+│  ├─ worker.js            # invólucro Worker: CORS, rotas, Response em stream, comentários no KV
+│  └─ wrangler.toml        # binding COMMENTS (KV)
 ├─ public/
-│  ├─ index.html           # home, catálogo, página do anime e modal do player
+│  ├─ index.html           # home, catálogo, Minha lista, página do anime (com comentários) e player
 │  ├─ config.js            # base da API (vazio no local; gerado no build)
 │  ├─ library.js           # favoritos e "continuar assistindo" (localStorage)
-│  ├─ app.js               # hero, fileiras, busca, temporadas, episódios, player
+│  ├─ app.js               # hero em slides, fileiras, busca, temporadas, episódios, player, listas, comentários
 │  └─ style.css
 ├─ scripts/
 │  └─ build-pages.mjs      # gera dist-pages/ (copia public/ e injeta config.js)
 ├─ tests/
 │  ├─ core.test.mjs        # núcleo compartilhado (fetch stub)
 │  ├─ worker.test.mjs      # rotas, CORS e proxy HLS do Worker
+│  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
 │  └─ library.test.mjs     # favoritos/progresso em localStorage (vm)
 └─ deploy/
    └─ cloudflare-tunnel.ps1
 ```
 
+`data/` (comentários locais do Node) e `dist-pages/` ficam fora do git.
+
 ## Testes e verificação
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (35 testes, sem dependências)
+npm test         # node --test tests/  (46 testes, sem dependências)
 ```
 
 ## Deploy
@@ -201,6 +238,9 @@ Cloudflare Worker como backend.
   vazio e as chamadas usam a mesma origem.
 - O Worker aceita CORS apenas de `https://s4guadin.github.io` e
   `http://localhost:3000` / `http://127.0.0.1:3000`.
+- Comentários no Worker usam o KV `COMMENTS` (namespace criado uma vez com
+  `npx wrangler@4.176.1 kv namespace create COMMENTS --update-config`; o id
+  fica no `wrangler.toml`).
 
 ```bash
 ANIME_DESK_API=https://anime-desk-proxy.saguasclient.workers.dev npm run pages
@@ -257,4 +297,9 @@ O script sobe o servidor se precisar e abre um quick tunnel
 - A API do AnimeFire é pública; o app só lê (nenhum POST/PUT).
 - Favoritos e progresso são por navegador/perfil: não sincronizam entre
   dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
-  `anime-desk-audio`.
+  `anime-desk-audio`, `anime-desk-comment-name`.
+- Comentários são públicos por anime e compartilhados entre visitantes (KV no
+  Worker); não há login nem edição/exclusão de comentário.
+- No servidor Node os comentários ficam em `data/comments.json` (ignorado pelo
+  git); em Docker/Render o disco é efêmero, então o histórico local zera no
+  redeploy.

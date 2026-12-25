@@ -2,11 +2,15 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as animefire from './src/animefire.js';
+import { createCommentStore } from './src/comments.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
+const comments = createCommentStore(path.join(__dirname, 'data', 'comments.json'));
 
 const app = express();
+
+app.use(express.json({ limit: '16kb' }));
 
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: '1h',
@@ -82,6 +86,34 @@ app.get('/api/animefire/hls/:episodeId/:audio', async (req, res) => {
   }
 });
 
+/** Comentários por anime: lista (GET) e envio (POST; JSON { name, text }). */
+app.get('/api/comments/:id', async (req, res) => {
+  if (!animefire.safeId(req.params.id)) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  try {
+    const list = await comments.list(req.params.id);
+    res.json({ comments: list, total: list.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/comments/:id', async (req, res) => {
+  if (!animefire.safeId(req.params.id)) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+
+  try {
+    const out = await comments.add(req.params.id, req.body, req.ip);
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.status(201).json({ comment: out.comment, total: out.comments.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/vendor/hls.min.js', (_req, res) => {
   res.sendFile(path.join(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js'));
 });
@@ -89,6 +121,14 @@ app.get('/vendor/hls.min.js', (_req, res) => {
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'rota inexistente' });
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Corpo JSON inválido/grande demais vira erro JSON, nunca HTML.
+app.use((err, _req, res, _next) => {
+  if (res.headersSent) return res.end();
+  const status = err?.status && err.status >= 400 && err.status < 500 ? err.status : 500;
+  const error = status === 400 ? 'json inválido' : status === 413 ? 'corpo grande demais' : 'erro interno';
+  res.status(status).json({ error });
 });
 
 app.listen(PORT, () => {

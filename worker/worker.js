@@ -10,10 +10,13 @@
  *   GET /api/anime/:id
  *   GET /api/episode/:id
  *   GET /api/animefire/hls/:episodeId/:audio        (master; ?u= para variante/segmento)
+ *   GET /api/comments/:animeId                      (comentários do anime)
+ *   POST /api/comments/:animeId                     (corpo JSON: { name, text })
  *
  * A lógica de catálogo e a reescrita das playlists vivem em
  * `shared/animefire-core.js`, compartilhadas com o servidor Node. Aqui fica o
  * transporte: CORS, roteador e `Response` com o corpo em stream (Range).
+ * Comentários usam o KV binding `COMMENTS` (wrangler.toml).
  */
 
 import {
@@ -23,8 +26,20 @@ import {
   rewritePlaylist,
   upstreamRequestHeaders,
 } from '../shared/animefire-core.js';
+import {
+  COMMENTS_PER_ANIME,
+  COMMENT_INTERVAL_MS,
+  hashIp,
+  makeCommentId,
+  normalizeComment,
+  parseCommentList,
+  validateComment,
+} from '../shared/comments.js';
 
 const provider = createAnimefire();
+
+const COMMENT_KEY = (animeId) => `comments:${animeId}`;
+const RATE_KEY = (hash) => `rate:${hash}`;
 
 const ALLOWED_ORIGINS = new Set([
   'https://s4guadin.github.io',
@@ -41,7 +56,7 @@ function corsFor(request) {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Vary', 'Origin');
   }
-  headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');
   headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
   return headers;
@@ -129,16 +144,94 @@ async function proxyStream(request, episodeId, audio) {
   return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
 }
 
+/* ---------- comentários (KV) ---------- */
+
+function commentsKv(env) {
+  return env && env.COMMENTS && typeof env.COMMENTS.get === 'function' ? env.COMMENTS : null;
+}
+
+async function readComments(kv, animeId) {
+  const raw = await kv.get(COMMENT_KEY(animeId));
+  return parseCommentList(raw || '[]');
+}
+
+async function addComment(request, env, animeId) {
+  const kv = commentsKv(env);
+  if (!kv) return jsonResponse(request, { error: 'comentários indisponíveis' }, 503);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse(request, { error: 'json inválido' }, 400);
+  }
+
+  const check = validateComment(body);
+  if (!check.ok) return jsonResponse(request, { error: check.error }, check.status);
+
+  const ipHash = await hashIp(request.headers.get('CF-Connecting-IP') || 'anon');
+  if (await kv.get(RATE_KEY(ipHash))) {
+    return jsonResponse(request, { error: 'aguarde alguns segundos para comentar de novo' }, 429);
+  }
+  await kv.put(RATE_KEY(ipHash), '1', {
+    expirationTtl: Math.max(60, Math.ceil(COMMENT_INTERVAL_MS / 1000)),
+  });
+
+  const current = await readComments(kv, animeId);
+  const comment = normalizeComment({
+    id: makeCommentId(),
+    name: check.name,
+    text: check.text,
+    at: Date.now(),
+  });
+  const next = [comment, ...current].slice(0, COMMENTS_PER_ANIME);
+  await kv.put(COMMENT_KEY(animeId), JSON.stringify(next));
+
+  return jsonResponse(request, { comment, total: next.length }, 201);
+}
+
 /* ---------- roteador ---------- */
 
-async function route(request) {
+async function route(request, env = {}) {
   if (request.method === 'OPTIONS') return preflight(request);
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return jsonResponse(request, { error: 'método não permitido' }, 405);
-  }
 
   const url = new URL(request.url);
   const p = url.pathname;
+
+  const commentsMatch = p.match(/^\/api\/comments\/([^/]+)$/);
+  if (commentsMatch) {
+    let animeId;
+    try {
+      animeId = decodeURIComponent(commentsMatch[1]);
+    } catch {
+      return jsonResponse(request, { error: 'id inválido' }, 400);
+    }
+    if (!provider.safeId(animeId)) return jsonResponse(request, { error: 'id inválido' }, 400);
+
+    const kv = commentsKv(env);
+    if (!kv) return jsonResponse(request, { error: 'comentários indisponíveis' }, 503);
+
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      try {
+        const comments = await readComments(kv, animeId);
+        return jsonResponse(request, { comments, total: comments.length });
+      } catch (err) {
+        return jsonResponse(request, { error: err.message }, 502);
+      }
+    }
+    if (request.method === 'POST') {
+      try {
+        return await addComment(request, env, animeId);
+      } catch (err) {
+        return jsonResponse(request, { error: err.message }, 502);
+      }
+    }
+    return jsonResponse(request, { error: 'método não permitido' }, 405);
+  }
+
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse(request, { error: 'método não permitido' }, 405);
+  }
 
   if (p === '/api/health') {
     return jsonResponse(request, { ok: true, provider: 'animefire', worker: true });
@@ -220,9 +313,9 @@ async function route(request) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     try {
-      return await route(request);
+      return await route(request, env);
     } catch (err) {
       return jsonResponse(request, { error: err?.message || 'erro interno' }, 500);
     }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05060a" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="style.css?v=23" />
+  <link rel="stylesheet" href="style.css?v=25" />
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +17,7 @@
       <input id="q" placeholder="Busque um anime..." aria-label="Buscar anime" />
       <button type="submit">Buscar</button>
     </form>
+    <button class="ghost" id="list-btn" type="button">♥ Minha lista</button>
     <button class="ghost" id="home-btn" type="button">Início</button>
   </header>
 
@@ -51,6 +52,23 @@
       <div id="browse-pager" class="pager"></div>
     </section>
 
+    <section id="list-view" class="hidden">
+      <button id="list-back" class="ghost back" type="button">← Voltar</button>
+      <h2 class="browse-title">Minha lista</h2>
+      <div class="list-block">
+        <div class="row-head">
+          <h3>Continuar assistindo<span class="row-sub" id="list-resume-count"></span></h3>
+        </div>
+        <div id="list-resume" class="track"></div>
+      </div>
+      <div class="list-block">
+        <div class="row-head">
+          <h3>Favoritos<span class="row-sub" id="list-fav-count"></span></h3>
+        </div>
+        <div id="list-favorites" class="browse-grid"></div>
+      </div>
+    </section>
+
     <section id="anime-view" class="hidden">
       <button id="anime-back" class="ghost back" type="button">← Voltar</button>
       <div id="anime-head" class="anime-head hidden"></div>
@@ -62,6 +80,21 @@
         </div>
         <div id="episodes" class="episode-grid"></div>
         <p id="episode-status" class="status"></p>
+      </section>
+      <section id="comments-view" class="comments-view">
+        <div class="episode-top">
+          <h3>Comentários</h3>
+          <p id="comments-count" class="episode-meta"></p>
+        </div>
+        <form id="comments-form" autocomplete="off">
+          <input id="comment-name" type="text" maxlength="40" placeholder="Seu nome" aria-label="Seu nome" />
+          <textarea id="comment-text" rows="3" maxlength="1000" placeholder="Escreva um comentário…" aria-label="Comentário"></textarea>
+          <div class="comment-actions">
+            <span id="comments-status" class="muted"></span>
+            <button id="comment-submit" type="submit" class="primary">Enviar</button>
+          </div>
+        </form>
+        <div id="comments-list" class="comments-list"></div>
       </section>
     </section>
   </main>
@@ -91,7 +124,7 @@
 
   <script src="vendor/hls.min.js"></script>
   <script src="config.js"></script>
-  <script src="library.js?v=23"></script>
-  <script src="app.js?v=23"></script>
+  <script src="library.js?v=25"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

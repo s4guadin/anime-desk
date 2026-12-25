@@ -24,6 +24,13 @@ const els = {
   browseGrid: $('#browse-grid'),
   browsePager: $('#browse-pager'),
   backBtn: $('#back-btn'),
+  listView: $('#list-view'),
+  listBtn: $('#list-btn'),
+  listBack: $('#list-back'),
+  listResume: $('#list-resume'),
+  listFavorites: $('#list-favorites'),
+  listResumeCount: $('#list-resume-count'),
+  listFavCount: $('#list-fav-count'),
   animeView: $('#anime-view'),
   animeBack: $('#anime-back'),
   animeHead: $('#anime-head'),
@@ -32,6 +39,13 @@ const els = {
   episodes: $('#episodes'),
   episodeMeta: $('#episode-meta'),
   episodeStatus: $('#episode-status'),
+  commentsForm: $('#comments-form'),
+  commentName: $('#comment-name'),
+  commentText: $('#comment-text'),
+  commentSubmit: $('#comment-submit'),
+  commentsStatus: $('#comments-status'),
+  commentsList: $('#comments-list'),
+  commentsCount: $('#comments-count'),
   player: $('#player'),
   playerTitle: $('#player-title'),
   playerMeta: $('#player-meta'),
@@ -80,6 +94,8 @@ const state = {
   currentPlay: null,
   lastSaveAt: 0,
   audioPref: readAudioPref(),
+  comments: [],
+  commentsAnimeId: null,
 };
 
 /* ---------- utilidades ---------- */
@@ -109,6 +125,7 @@ function cardSub(item) {
 function showView(name) {
   els.homeView.classList.toggle('hidden', name !== 'home');
   els.browseView.classList.toggle('hidden', name !== 'browse');
+  els.listView.classList.toggle('hidden', name !== 'list');
   els.animeView.classList.toggle('hidden', name !== 'anime');
   syncGenreChips();
   if (name === 'home') {
@@ -117,6 +134,7 @@ function showView(name) {
   } else {
     stopHeroTimer();
   }
+  if (name === 'list') renderListView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
@@ -124,6 +142,10 @@ function goHome() {
   showView('home');
   if (state.home) renderHome();
   else loadHome();
+}
+
+function openList() {
+  showView('list');
 }
 
 /* ---------- home ---------- */
@@ -172,49 +194,100 @@ function renderHero() {
   const items = state.home?.hero || [];
   if (!items.length) {
     els.hero.classList.add('hidden');
+    els.hero.innerHTML = '';
     return;
   }
   els.hero.classList.remove('hidden');
 
-  state.heroIndex %= items.length;
-  const item = items[state.heroIndex];
-  const backdrop = item.backdrop || item.cover || '';
-  els.hero.style.backgroundImage =
-    'linear-gradient(90deg, rgba(5,6,10,.96) 0%, rgba(5,6,10,.78) 34%, rgba(5,6,10,.18) 70%, rgba(5,6,10,0) 100%), ' +
-    'linear-gradient(180deg, rgba(5,6,10,.02) 0%, rgba(5,6,10,.22) 42%, rgba(5,6,10,.86) 88%, rgba(5,6,10,.98) 100%), ' +
-    `url("${backdrop}")`;
+  state.heroIndex = ((state.heroIndex % items.length) + items.length) % items.length;
 
-  const meta = [item.year, statusLabel(item.status), item.audio].filter(Boolean).join(' · ');
+  const slides = items.map((item, index) => {
+    const backdrop = item.backdrop || item.cover || '';
+    const meta = [item.year, statusLabel(item.status), item.audio].filter(Boolean).join(' · ');
+    const active = index === state.heroIndex;
+    return `
+      <div class="hero-slide${active ? ' active' : ''}" data-slide="${index}"${active ? '' : ' inert'} aria-hidden="${active ? 'false' : 'true'}"
+        style="background-image:
+          linear-gradient(90deg, rgba(5,6,10,.96) 0%, rgba(5,6,10,.78) 34%, rgba(5,6,10,.18) 70%, rgba(5,6,10,0) 100%),
+          linear-gradient(180deg, rgba(5,6,10,.02) 0%, rgba(5,6,10,.22) 42%, rgba(5,6,10,.86) 88%, rgba(5,6,10,.98) 100%),
+          url('${escapeHtml(backdrop)}')">
+        <div class="hero-content">
+          <p class="kicker">Destaque</p>
+          <h2>${escapeHtml(item.title)}</h2>
+          <p class="hero-meta">${escapeHtml(meta || '—')}</p>
+          <p class="hero-desc">${escapeHtml(item.synopsis || '')}</p>
+          <div class="hero-actions">
+            <button class="primary" type="button" data-hero-play="${index}">Ver episódios</button>
+            ${item.firstEpisode ? `<button class="ghost" type="button" data-hero-first="${index}">Assistir ep. 1</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const many = items.length > 1;
 
   els.hero.innerHTML = `
-    <div class="hero-content">
-      <p class="kicker">Destaque</p>
-      <h2>${escapeHtml(item.title)}</h2>
-      <p class="hero-meta">${escapeHtml(meta || '—')}</p>
-      <p class="hero-desc">${escapeHtml(item.synopsis || '')}</p>
-      <div class="hero-actions">
-        <button class="primary" id="hero-play" type="button">Ver episódios</button>
-        ${item.firstEpisode ? '<button class="ghost" id="hero-first" type="button">Assistir ep. 1</button>' : ''}
-      </div>
-    </div>
+    ${slides}
+    ${many ? `
+      <div class="hero-navs">
+        <button type="button" class="hero-nav hero-prev" data-hero-dir="-1" aria-label="Destaque anterior">‹</button>
+        <button type="button" class="hero-nav hero-next" data-hero-dir="1" aria-label="Próximo destaque">›</button>
+      </div>` : ''}
     <div class="hero-dots">
       ${items.map((_, index) => `
         <button type="button" class="dot${index === state.heroIndex ? ' active' : ''}"
           data-dot="${index}" aria-label="Destaque ${index + 1}"></button>`).join('')}
     </div>`;
 
-  $('#hero-play').addEventListener('click', () => openAnime(item.id, 'home'));
-  $('#hero-first')?.addEventListener('click', () => {
-    openAnime(item.id, 'home', { episode: { id: item.firstEpisode.id, season: item.firstEpisode.season, number: item.firstEpisode.number } });
+  els.hero.querySelectorAll('[data-hero-play]').forEach((button) => {
+    button.addEventListener('click', () => openAnime(items[Number(button.dataset.heroPlay)].id, 'home'));
+  });
+
+  els.hero.querySelectorAll('[data-hero-first]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const item = items[Number(button.dataset.heroFirst)];
+      if (!item.firstEpisode) return;
+      openAnime(item.id, 'home', {
+        episode: { id: item.firstEpisode.id, season: item.firstEpisode.season, number: item.firstEpisode.number },
+      });
+    });
+  });
+
+  els.hero.querySelectorAll('[data-hero-dir]').forEach((button) => {
+    button.addEventListener('click', () => stepHero(Number(button.dataset.heroDir)));
   });
 
   els.hero.querySelectorAll('[data-dot]').forEach((dot) => {
-    dot.addEventListener('click', () => {
-      state.heroIndex = Number(dot.dataset.dot);
-      renderHero();
-      startHeroTimer();
-    });
+    dot.addEventListener('click', () => showHero(Number(dot.dataset.dot)));
   });
+}
+
+/** Troca o slide ativo com crossfade (sem reconstruir o DOM) e reinicia o timer. */
+function showHero(index, { restart = true } = {}) {
+  const items = state.home?.hero || [];
+  if (!items.length) return;
+
+  const total = items.length;
+  const next = ((index % total) + total) % total;
+  state.heroIndex = next;
+
+  els.hero.querySelectorAll('.hero-slide').forEach((slide, slideIndex) => {
+    const active = slideIndex === next;
+    slide.classList.toggle('active', active);
+    slide.inert = !active;
+    slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+  });
+
+  els.hero.querySelectorAll('[data-dot]').forEach((dot, dotIndex) => {
+    dot.classList.toggle('active', dotIndex === next);
+  });
+
+  if (restart) startHeroTimer();
+}
+
+function stepHero(direction) {
+  if (!state.home?.hero?.length) return;
+  showHero(state.heroIndex + direction);
 }
 
 function startHeroTimer() {
@@ -223,8 +296,9 @@ function startHeroTimer() {
   if (els.homeView.classList.contains('hidden')) return;
 
   state.heroTimer = setInterval(() => {
-    state.heroIndex = (state.heroIndex + 1) % state.home.hero.length;
-    renderHero();
+    if (!state.home?.hero?.length) return;
+    if (els.player && !els.player.classList.contains('hidden')) return;
+    showHero(state.heroIndex + 1, { restart: false });
   }, HERO_INTERVAL);
 }
 
@@ -354,9 +428,14 @@ function favoriteButton(item) {
       audio: item.audio,
     });
     sync(on);
-    renderLibraryRows();
+    refreshLibraryViews();
   });
   return button;
+}
+
+function refreshLibraryViews() {
+  renderLibraryRows();
+  if (els.listView && !els.listView.classList.contains('hidden')) renderListView();
 }
 
 function buildLibraryRow(title, sub, nodes) {
@@ -376,6 +455,9 @@ function buildLibraryRow(title, sub, nodes) {
 }
 
 function continueCard(record) {
+  const slot = document.createElement('div');
+  slot.className = 'poster-slot';
+
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'poster continue-card';
@@ -402,7 +484,46 @@ function continueCard(record) {
       episode: { id: record.episodeId, season: record.season, number: record.number },
     });
   });
-  return card;
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'remove-btn';
+  remove.title = 'Remover de continuar assistindo';
+  remove.setAttribute('aria-label', 'Remover de continuar assistindo');
+  remove.textContent = '✕';
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    lib.clearProgress(record.animeId);
+    refreshLibraryViews();
+  });
+
+  slot.append(card, remove);
+  return slot;
+}
+
+function renderListView() {
+  if (!els.listView) return;
+
+  const progress = lib ? lib.getAllProgress() : [];
+  const favorites = lib ? lib.getFavorites() : [];
+
+  const label = (count) => (count ? `${count} anime${count === 1 ? '' : 's'}` : '');
+  els.listResumeCount.textContent = label(progress.length);
+  els.listFavCount.textContent = label(favorites.length);
+
+  els.listResume.innerHTML = '';
+  if (progress.length) {
+    for (const rec of progress) els.listResume.appendChild(continueCard(rec));
+  } else {
+    els.listResume.innerHTML = '<p class="status">Nada em andamento. Abra um episódio e ele aparece aqui.</p>';
+  }
+
+  els.listFavorites.innerHTML = '';
+  if (favorites.length) {
+    for (const item of favorites) els.listFavorites.appendChild(posterCard(item, 'list'));
+  } else {
+    els.listFavorites.innerHTML = '<p class="status">Nenhum favorito ainda. Toque no ♡ de um anime para guardar aqui.</p>';
+  }
 }
 
 function renderLibraryRows() {
@@ -543,6 +664,7 @@ async function openAnime(id, from = 'home', opts = {}) {
     if (!res.ok) throw new Error(data.error || 'falha ao carregar o anime');
     state.anime = data;
     renderAnime();
+    loadComments(data.id);
   } catch (err) {
     els.episodeStatus.textContent = `Erro: ${err.message}`;
   }
@@ -575,7 +697,7 @@ function wireAnimeActions(detail) {
     favBtn.classList.toggle('active', on);
     favBtn.setAttribute('aria-pressed', String(on));
     favBtn.textContent = on ? '♥ Nos favoritos' : '♡ Favoritar';
-    renderLibraryRows();
+    refreshLibraryViews();
   });
 
   $('#resume-btn')?.addEventListener('click', () => {
@@ -990,6 +1112,129 @@ function closePlayer() {
   if (state.anime && !els.animeView.classList.contains('hidden')) renderAnime();
 }
 
+/* ---------- comentários ---------- */
+
+const COMMENT_NAME_KEY = 'anime-desk-comment-name';
+
+function readCommentName() {
+  try {
+    return localStorage.getItem(COMMENT_NAME_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveCommentName(name) {
+  try {
+    localStorage.setItem(COMMENT_NAME_KEY, name);
+  } catch {
+    /* storage indisponível */
+  }
+}
+
+function formatCommentTime(ms) {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(ms));
+  } catch {
+    return '';
+  }
+}
+
+function renderComments() {
+  if (!els.commentsList) return;
+  const list = state.comments || [];
+
+  if (els.commentsCount) {
+    els.commentsCount.textContent = list.length
+      ? `${list.length} comentário${list.length === 1 ? '' : 's'}`
+      : '';
+  }
+
+  if (!list.length) {
+    els.commentsList.innerHTML = '<p class="status">Nenhum comentário ainda. Seja o primeiro.</p>';
+    return;
+  }
+
+  els.commentsList.innerHTML = list.map((comment) => `
+    <article class="comment">
+      <header>
+        <strong>${escapeHtml(comment.name)}</strong>
+        <time datetime="${escapeHtml(new Date(comment.at).toISOString())}">${escapeHtml(formatCommentTime(comment.at))}</time>
+      </header>
+      <p>${escapeHtml(comment.text)}</p>
+    </article>`).join('');
+}
+
+async function loadComments(animeId) {
+  state.comments = [];
+  state.commentsAnimeId = animeId;
+
+  if (els.commentsStatus) els.commentsStatus.textContent = '';
+  if (els.commentsCount) els.commentsCount.textContent = '';
+  if (els.commentsList) els.commentsList.innerHTML = '<p class="status">Carregando comentários…</p>';
+
+  try {
+    const res = await fetch(apiUrl(`/api/comments/${encodeURIComponent(animeId)}`));
+    const data = await res.json().catch(() => ({}));
+    if (state.commentsAnimeId !== animeId) return;
+    if (!res.ok) throw new Error(data.error || 'falha ao carregar comentários');
+    state.comments = Array.isArray(data.comments) ? data.comments : [];
+    renderComments();
+  } catch (err) {
+    if (state.commentsAnimeId !== animeId) return;
+    if (els.commentsList) {
+      els.commentsList.innerHTML = `<p class="status">Não foi possível carregar os comentários: ${escapeHtml(err.message)}</p>`;
+    }
+  }
+}
+
+async function submitComment() {
+  const animeId = state.commentsAnimeId;
+  if (!animeId) return;
+
+  const name = els.commentName.value.trim();
+  const text = els.commentText.value.trim();
+
+  if (!name) {
+    els.commentsStatus.textContent = 'Informe seu nome.';
+    els.commentName.focus();
+    return;
+  }
+  if (text.length < 3) {
+    els.commentsStatus.textContent = 'Escreva um comentário.';
+    els.commentText.focus();
+    return;
+  }
+
+  els.commentSubmit.disabled = true;
+  els.commentsStatus.textContent = 'Enviando…';
+
+  try {
+    const res = await fetch(apiUrl(`/api/comments/${encodeURIComponent(animeId)}`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, text }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'falha ao enviar o comentário');
+
+    if (state.commentsAnimeId === animeId) {
+      state.comments = [data.comment, ...(state.comments || []).filter((c) => c.id !== data.comment.id)];
+      renderComments();
+      els.commentText.value = '';
+      saveCommentName(name);
+      els.commentsStatus.textContent = 'Comentário publicado.';
+      setTimeout(() => {
+        if (els.commentsStatus.textContent === 'Comentário publicado.') els.commentsStatus.textContent = '';
+      }, 3500);
+    }
+  } catch (err) {
+    els.commentsStatus.textContent = err.message;
+  } finally {
+    els.commentSubmit.disabled = false;
+  }
+}
+
 /* ---------- eventos ---------- */
 
 els.searchForm.addEventListener('submit', (event) => {
@@ -1024,11 +1269,14 @@ els.backBtn.addEventListener('click', goHome);
 
 els.animeBack.addEventListener('click', () => {
   if (state.returnTo === 'browse') showView('browse');
+  else if (state.returnTo === 'list') showView('list');
   else goHome();
 });
 
 els.logo.addEventListener('click', goHome);
 els.homeBtn.addEventListener('click', goHome);
+els.listBtn.addEventListener('click', openList);
+els.listBack.addEventListener('click', goHome);
 els.closePlayer.addEventListener('click', closePlayer);
 
 els.player.addEventListener('click', (event) => {
@@ -1036,7 +1284,19 @@ els.player.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !els.player.classList.contains('hidden')) closePlayer();
+  if (event.key === 'Escape' && !els.player.classList.contains('hidden')) {
+    closePlayer();
+    return;
+  }
+
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (!els.player.classList.contains('hidden')) return;
+  if (els.homeView.classList.contains('hidden')) return;
+  const tag = event.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+  event.preventDefault();
+  stepHero(event.key === 'ArrowRight' ? 1 : -1);
 });
 
 els.video.addEventListener('waiting', () => {
@@ -1090,6 +1350,13 @@ els.video.addEventListener('ended', () => {
   renderLibraryRows();
   if (state.anime?.id === animeId) renderAnime();
 });
+
+els.commentsForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitComment();
+});
+
+if (els.commentName && !els.commentName.value) els.commentName.value = readCommentName();
 
 window.addEventListener('pagehide', () => {
   persistProgress({ force: true });
