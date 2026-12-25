@@ -2,10 +2,14 @@
  * AnimeDeskLibrary — favoritos e progresso de episódios no localStorage.
  *
  * Sem conta de usuário: tudo mora no navegador.
- *   anime-desk-favorites  [{ id, title, cover, year, status, audio, addedAt }]
- *   anime-desk-progress   [{ animeId, animeTitle, cover, episodeId, season,
- *                            number, episodeTitle, audio, currentTime,
- *                            duration, updatedAt }]  (um registro por anime)
+ *   anime-desk-favorites        [{ id, title, cover, year, status, audio, addedAt }]
+ *   anime-desk-progress         [{ animeId, animeTitle, cover, episodeId, season,
+ *                                  number, episodeTitle, audio, currentTime,
+ *                                  duration, updatedAt }]  (um registro por anime)
+ *   anime-desk-manga-favorites  [{ id, slug, title, cover, year, status, type,
+ *                                  addedAt }]
+ *   anime-desk-manga-progress   [{ workId, slug, title, cover, chapterId, number,
+ *                                  chapterLabel, updatedAt }]  (um por obra)
  *
  * Script clássico (sem módulo): expõe `window.AnimeDeskLibrary`.
  */
@@ -14,6 +18,8 @@
 
   const FAVORITES_KEY = 'anime-desk-favorites';
   const PROGRESS_KEY = 'anime-desk-progress';
+  const MANGA_FAVORITES_KEY = 'anime-desk-manga-favorites';
+  const MANGA_PROGRESS_KEY = 'anime-desk-manga-progress';
   const MAX_FAVORITES = 200;
   const MAX_PROGRESS = 60;
   const MIN_RESUME_SECONDS = 10;
@@ -201,9 +207,116 @@
     return `${m}:${ss}`;
   }
 
+  /* ---------- mangás: favoritos ---------- */
+
+  function cleanMangaFavorite(item) {
+    if (!item || !text(item.id)) return null;
+    const year = Number(item.year);
+    return {
+      id: text(item.id),
+      slug: text(item.slug),
+      title: text(item.title) || text(item.id),
+      cover: text(item.cover),
+      year: Number.isInteger(year) && year > 1900 ? year : null,
+      status: text(item.status),
+      type: text(item.type),
+      addedAt: num(item.addedAt) || Date.now(),
+    };
+  }
+
+  function getMangaFavorites() {
+    return readList(MANGA_FAVORITES_KEY)
+      .map(cleanMangaFavorite)
+      .filter(Boolean)
+      .sort((a, b) => b.addedAt - a.addedAt);
+  }
+
+  function isMangaFavorite(id) {
+    const key = text(id);
+    if (!key) return false;
+    return readList(MANGA_FAVORITES_KEY).some((item) => item && text(item.id) === key);
+  }
+
+  /** Alterna o favorito do mangá e devolve o novo estado (true = favoritado). */
+  function toggleMangaFavorite(item) {
+    const clean = cleanMangaFavorite(item);
+    if (!clean) return false;
+
+    const list = getMangaFavorites();
+    if (list.some((entry) => entry.id === clean.id)) {
+      writeList(MANGA_FAVORITES_KEY, list.filter((entry) => entry.id !== clean.id));
+      return false;
+    }
+
+    clean.addedAt = Date.now();
+    list.unshift(clean);
+    writeList(MANGA_FAVORITES_KEY, list.slice(0, MAX_FAVORITES));
+    return true;
+  }
+
+  function removeMangaFavorite(id) {
+    const key = text(id);
+    const list = getMangaFavorites().filter((item) => item.id !== key);
+    writeList(MANGA_FAVORITES_KEY, list);
+    return list;
+  }
+
+  /* ---------- mangás: continuar lendo (um registro por obra) ---------- */
+
+  function cleanMangaProgress(entry) {
+    if (!entry) return null;
+    const workId = text(entry.workId);
+    const chapterId = text(entry.chapterId);
+    if (!workId || !chapterId) return null;
+
+    return {
+      workId,
+      slug: text(entry.slug),
+      title: text(entry.title),
+      cover: text(entry.cover),
+      chapterId,
+      number: Math.max(0, Math.trunc(num(entry.number))),
+      chapterLabel: text(entry.chapterLabel),
+      updatedAt: num(entry.updatedAt) || Date.now(),
+    };
+  }
+
+  function getAllMangaProgress() {
+    return readList(MANGA_PROGRESS_KEY)
+      .map(cleanMangaProgress)
+      .filter(Boolean)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function getMangaProgress(workId) {
+    const key = text(workId);
+    if (!key) return null;
+    return getAllMangaProgress().find((item) => item.workId === key) || null;
+  }
+
+  function saveMangaProgress(entry) {
+    const clean = cleanMangaProgress(entry);
+    if (!clean) return null;
+    clean.updatedAt = Date.now();
+
+    const list = getAllMangaProgress().filter((item) => item.workId !== clean.workId);
+    list.unshift(clean);
+    writeList(MANGA_PROGRESS_KEY, list.slice(0, MAX_PROGRESS));
+    return clean;
+  }
+
+  function clearMangaProgress(workId) {
+    const key = text(workId);
+    const list = getAllMangaProgress().filter((item) => item.workId !== key);
+    writeList(MANGA_PROGRESS_KEY, list);
+    return list;
+  }
+
   const api = Object.freeze({
     FAVORITES_KEY,
     PROGRESS_KEY,
+    MANGA_FAVORITES_KEY,
+    MANGA_PROGRESS_KEY,
     MAX_FAVORITES,
     MAX_PROGRESS,
     MIN_RESUME_SECONDS,
@@ -219,6 +332,14 @@
     resumeTime,
     progressPercent,
     formatClock,
+    getMangaFavorites,
+    isMangaFavorite,
+    toggleMangaFavorite,
+    removeMangaFavorite,
+    getAllMangaProgress,
+    getMangaProgress,
+    saveMangaProgress,
+    clearMangaProgress,
   });
 
   root.AnimeDeskLibrary = api;

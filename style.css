@@ -280,8 +280,16 @@ button { cursor: pointer; }
   background: rgba(139, 92, 246, 0.14);
 }
 
-#list-btn { margin-left: auto; border-radius: 999px; padding: 9px 18px; }
+#manga-btn { margin-left: auto; border-radius: 999px; padding: 9px 18px; }
+#list-btn { border-radius: 999px; padding: 9px 18px; }
 #home-btn { border-radius: 999px; padding: 9px 18px; }
+
+#manga-btn.active,
+#list-btn.active {
+  border-color: rgba(139, 92, 246, 0.65);
+  background: rgba(139, 92, 246, 0.16);
+  color: #e9e2ff;
+}
 
 main {
   max-width: 1480px;
@@ -1578,6 +1586,292 @@ video {
   overflow-wrap: anywhere;
 }
 
+/* ---------- mangás ---------- */
+
+#manga-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(16, 19, 28, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#manga-form input { flex: 1 1 220px; min-width: 0; }
+
+#manga-form input,
+#manga-form select {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+#manga-form select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+#manga-form select option { background: #10131c; color: var(--text); }
+#manga-form input::placeholder { color: var(--muted-2); }
+
+#manga-form input:hover,
+#manga-form select:hover { border-color: var(--line-strong); }
+
+#manga-form input:focus,
+#manga-form select:focus {
+  border-color: var(--accent);
+  background-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.18);
+}
+
+#manga-form button[type="submit"] {
+  height: 44px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 12px;
+  background: var(--grad);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 10px 24px rgba(99, 102, 241, 0.32);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+#manga-form button[type="submit"]:hover {
+  transform: translateY(-1px);
+  filter: saturate(1.12);
+  box-shadow: 0 14px 30px rgba(99, 102, 241, 0.42);
+}
+
+.manga-sub {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.manga-chapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 9px;
+}
+
+.manga-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.manga-chapter:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.6);
+  background: var(--panel-2);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.4);
+}
+
+.manga-chapter.current {
+  border-color: rgba(45, 226, 181, 0.55);
+  background: rgba(45, 226, 181, 0.08);
+}
+
+.manga-chapter-number {
+  color: var(--accent-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.manga-chapter.current .manga-chapter-number { color: #7ff5db; }
+
+.manga-chapter-title {
+  color: rgba(226, 232, 244, 0.86);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manga-desc { white-space: pre-line; }
+
+/* ---------- leitor de mangá ---------- */
+
+.reader {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background: #06070c;
+}
+
+.reader-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(8, 10, 16, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.reader-bar .ghost,
+.reader-foot .ghost,
+.reader-foot .primary {
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.reader-bar button:disabled,
+.reader-foot button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+}
+
+.reader-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.reader-title strong {
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-title .muted { font-size: 12px; }
+
+.reader-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-tools select {
+  height: 38px;
+  max-width: 260px;
+  padding: 0 32px 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.reader-tools select option { background: #10131c; color: var(--text); }
+
+.reader-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 12px 40px;
+  overscroll-behavior: contain;
+}
+
+.reader-body > .status {
+  margin: 28px auto;
+  text-align: center;
+}
+
+.reader-page {
+  display: block;
+  width: 100%;
+  max-width: 860px;
+  height: auto;
+  border-radius: 6px;
+  background: #0d1018;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+}
+
+.reader-text {
+  width: min(820px, 100%);
+  color: rgba(232, 238, 248, 0.9);
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.reader-text p { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.reader-note {
+  width: min(820px, 100%);
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.reader-status { margin: 0 auto 8px; padding: 0 16px; font-size: 12.5px; text-align: center; }
+.reader-status:empty { display: none; }
+
+.reader-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
+  background: rgba(8, 10, 16, 0.94);
+}
+
 /* ---------- responsivo ---------- */
 
 @media (max-width: 1100px) {
@@ -1592,8 +1886,24 @@ video {
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
   #search-form { order: 3; flex: 1 0 100%; margin-left: 0; max-width: none; }
-  #home-btn, #list-btn { padding: 8px 14px; }
+  #home-btn, #list-btn, #manga-btn { padding: 8px 14px; }
+  #manga-btn { margin-left: auto; }
   #comments-form input { max-width: none; }
+
+  #manga-form { padding: 10px; border-radius: 14px; }
+  #manga-q { flex: 1 0 100%; }
+  #manga-form select { flex: 1 1 140px; width: 100%; }
+  #manga-form button[type="submit"] { flex: 1 1 100%; }
+  .manga-chapters { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
+
+  .reader-bar { padding: 8px 12px; gap: 8px 10px; }
+  .reader-title { flex: 1 1 100%; }
+  .reader-tools { flex: 1 1 100%; }
+  .reader-tools select { flex: 1 1 120px; max-width: none; }
+  .reader-body { padding: 10px 0 28px; gap: 2px; }
+  .reader-page { border-radius: 0; }
+  .reader-foot { padding: 10px 12px 12px; gap: 8px; }
+  .reader-foot button { flex: 1 1 auto; }
 
   main { padding: 14px 14px 50px; }
 

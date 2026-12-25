@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05060a" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="style.css?v=28" />
+  <link rel="stylesheet" href="style.css?v=29" />
 </head>
 <body>
   <div id="site-bg" aria-hidden="true">
@@ -23,6 +23,7 @@
       <input id="q" placeholder="Busque um anime..." aria-label="Buscar anime" />
       <button type="submit">Buscar</button>
     </form>
+    <button class="ghost" id="manga-btn" type="button">Mangás</button>
     <button class="ghost" id="list-btn" type="button">♥ Minha lista</button>
     <button class="ghost" id="home-btn" type="button">Início</button>
   </header>
@@ -73,6 +74,62 @@
         </div>
         <div id="list-favorites" class="browse-grid"></div>
       </div>
+    </section>
+
+    <section id="manga-view" class="hidden">
+      <button id="manga-back" class="ghost back" type="button">← Voltar</button>
+      <h2 class="browse-title">Mangás</h2>
+      <div id="manga-continue" class="list-block hidden">
+        <div class="row-head">
+          <h3>Continuar lendo<span class="row-sub" id="manga-continue-count"></span></h3>
+        </div>
+        <div id="manga-continue-row" class="track"></div>
+      </div>
+      <div class="browse-tools">
+        <form id="manga-form" autocomplete="off">
+          <input id="manga-q" placeholder="Buscar mangá, manhwa, novel..." aria-label="Buscar mangá" />
+          <select id="manga-genre" aria-label="Gênero">
+            <option value="">Todos os gêneros</option>
+          </select>
+          <select id="manga-type" aria-label="Tipo">
+            <option value="">Todo tipo</option>
+            <option value="MANGA">Mangá</option>
+            <option value="MANHWA">Manhwa</option>
+            <option value="MANHUA">Manhua</option>
+            <option value="WEBTOON">Webtoon</option>
+            <option value="NOVEL">Novel</option>
+          </select>
+          <select id="manga-status" aria-label="Status">
+            <option value="">Todo status</option>
+            <option value="RELEASING">Em lançamento</option>
+            <option value="COMPLETED">Completo</option>
+            <option value="HIATUS">Em hiato</option>
+            <option value="CANCELLED">Cancelado</option>
+          </select>
+          <select id="manga-sort" aria-label="Ordenar">
+            <option value="recent">Mais recentes</option>
+            <option value="rating">Melhor avaliados</option>
+            <option value="title">Título A-Z</option>
+          </select>
+          <button type="submit">Buscar</button>
+        </form>
+      </div>
+      <p id="manga-status-text" class="status"></p>
+      <div id="manga-grid" class="browse-grid"></div>
+      <div id="manga-pager" class="pager"></div>
+    </section>
+
+    <section id="manga-work-view" class="hidden">
+      <button id="manga-work-back" class="ghost back" type="button">← Mangás</button>
+      <div id="manga-work-head" class="anime-head hidden"></div>
+      <section class="episode-view">
+        <div class="episode-top">
+          <h3>Capítulos</h3>
+          <p id="manga-chapters-meta" class="episode-meta"></p>
+        </div>
+        <div id="manga-chapters" class="manga-chapters"></div>
+        <p id="manga-work-status" class="status"></p>
+      </section>
     </section>
 
     <section id="anime-view" class="hidden">
@@ -128,9 +185,31 @@
     </div>
   </div>
 
+  <div id="reader" class="reader hidden" role="dialog" aria-label="Leitor de mangá">
+    <header class="reader-bar">
+      <button id="reader-close" class="ghost" type="button">← Sair</button>
+      <div class="reader-title">
+        <strong id="reader-work">—</strong>
+        <span id="reader-chapter" class="muted"></span>
+      </div>
+      <div class="reader-tools">
+        <button id="reader-prev" type="button" class="ghost">‹ Cap. ant.</button>
+        <select id="reader-select" aria-label="Capítulo"></select>
+        <button id="reader-next" type="button" class="ghost">Cap. próx. ›</button>
+      </div>
+    </header>
+    <div id="reader-body" class="reader-body"></div>
+    <p id="reader-status" class="status reader-status"></p>
+    <footer class="reader-foot">
+      <button id="reader-prev-end" type="button" class="ghost">‹ Capítulo anterior</button>
+      <button id="reader-top" type="button" class="ghost">↑ Topo</button>
+      <button id="reader-next-end" type="button" class="primary">Próximo capítulo ›</button>
+    </footer>
+  </div>
+
   <script src="vendor/hls.min.js"></script>
   <script src="config.js"></script>
-  <script src="library.js?v=28"></script>
-  <script src="app.js?v=28"></script>
+  <script src="library.js?v=29"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>
