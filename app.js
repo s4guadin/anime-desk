@@ -121,12 +121,16 @@ const els = {
 
 const HERO_INTERVAL = 9000;
 const AUDIO_PREF = 'anime-desk-audio';
-const NSFW_PREF = 'anime-desk-nsfw';
+// Chave nova: o build anterior guardava o estado invertido (ON = mostrar), então
+// o valor antigo é descartado para todo mundo voltar ao padrão (esconder).
+const NSFW_PREF = 'anime-desk-nsfw-v2';
+const NSFW_PREF_LEGACY = 'anime-desk-nsfw';
 
 // Sistema NSFW (filtro) vem ativo por padrão e esconde o conteúdo adulto;
 // só o valor explícito '0' desliga (aí o conteúdo adulto aparece).
 function readNsfwPref() {
   try {
+    localStorage.removeItem(NSFW_PREF_LEGACY);
     const raw = localStorage.getItem(NSFW_PREF);
     return raw === null ? true : raw !== '0';
   } catch {
