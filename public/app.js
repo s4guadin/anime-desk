@@ -123,7 +123,8 @@ const HERO_INTERVAL = 9000;
 const AUDIO_PREF = 'anime-desk-audio';
 const NSFW_PREF = 'anime-desk-nsfw';
 
-// NSFW vem ativo por padrão; só o valor explícito '0' desliga.
+// Sistema NSFW (filtro) vem ativo por padrão e esconde o conteúdo adulto;
+// só o valor explícito '0' desliga (aí o conteúdo adulto aparece).
 function readNsfwPref() {
   try {
     const raw = localStorage.getItem(NSFW_PREF);
@@ -1349,19 +1350,27 @@ function mangaTypeLabel(type) {
 
 /* ---------- NSFW (liga/desliga, ativo por padrão; esconde obras 18+ do Nexus) ---------- */
 
+const EYE_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
+const EYE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+
 function syncNsfwButton() {
   if (!els.nsfwBtn) return;
   const on = state.nsfwEnabled;
-  els.nsfwBtn.textContent = on ? 'NSFW ON' : 'NSFW OFF';
+  // Ativo (padrão) = conteúdo adulto oculto -> olho riscado.
+  // Desativado = conteúdo adulto visível -> olho aberto.
+  els.nsfwBtn.innerHTML = on ? EYE_OFF_ICON : EYE_ICON;
   els.nsfwBtn.classList.toggle('active', on);
+  els.nsfwBtn.classList.toggle('revealing', !on);
   els.nsfwBtn.setAttribute('aria-pressed', String(on));
-  els.nsfwBtn.title = on
-    ? 'Conteúdo adulto (18+) visível — clique para desativar'
-    : 'Conteúdo adulto (18+) oculto — clique para ativar';
+  const label = on
+    ? 'NSFW ativo: conteúdo adulto oculto. Clique para mostrar.'
+    : 'NSFW desativado: conteúdo adulto visível. Clique para ocultar.';
+  els.nsfwBtn.setAttribute('aria-label', label);
+  els.nsfwBtn.title = label;
 }
 
 function applyNsfwChange() {
-  if (!state.nsfwEnabled && state.chapter && state.mangaWork?.nsfw) closeReader();
+  if (state.nsfwEnabled && state.chapter && state.mangaWork?.nsfw) closeReader();
   if (state.mangaWork && !els.mangaWorkView.classList.contains('hidden')) renderMangaWork();
   if (!els.mangaView.classList.contains('hidden')) {
     state.manga.page = 1;
@@ -1457,7 +1466,7 @@ function mangaCard(item, from = 'manga') {
 function renderMangaContinue() {
   if (!els.mangaContinue || !els.mangaContinueRow) return;
   const all = lib ? lib.getAllMangaProgress() : [];
-  const progress = all.filter((rec) => state.nsfwEnabled || !rec.nsfw);
+  const progress = all.filter((rec) => !state.nsfwEnabled || !rec.nsfw);
   els.mangaContinue.classList.toggle('hidden', !progress.length);
   els.mangaContinueRow.innerHTML = '';
   if (!progress.length) return;
@@ -1525,7 +1534,8 @@ async function loadManga() {
   const params = new URLSearchParams({
     page: String(m.page),
     sort: m.sort,
-    nsfw: state.nsfwEnabled ? '1' : '0',
+    // Na API, `nsfw=0` oculta o conteúdo adulto; é o modo com o sistema ativo.
+    nsfw: state.nsfwEnabled ? '0' : '1',
   });
   if (m.q) params.set('q', m.q);
   if (m.genre) params.set('genre', m.genre);
@@ -1614,17 +1624,17 @@ function renderMangaWork() {
   const w = state.mangaWork;
   if (!w) return;
 
-  if (w.nsfw && !state.nsfwEnabled) {
+  if (w.nsfw && state.nsfwEnabled) {
     els.mangaWorkHead.classList.remove('hidden');
     els.mangaWorkHead.classList.add('nsfw-blocked');
     els.mangaWorkHead.innerHTML = `
       <div class="nsfw-block">
         <span class="nsfw-chip">18+ NSFW</span>
         <h2>${escapeHtml(w.title)}</h2>
-        <p class="muted">Conteúdo adulto. O sistema NSFW está desativado, então esta obra e os capítulos ficam ocultos.</p>
-        <button id="manga-enable-nsfw" type="button" class="primary">Ativar NSFW e ver</button>
+        <p class="muted">Conteúdo adulto. O sistema NSFW está ativo, então esta obra e os capítulos ficam ocultos.</p>
+        <button id="manga-enable-nsfw" type="button" class="primary">Desativar NSFW e ver</button>
       </div>`;
-    $('#manga-enable-nsfw')?.addEventListener('click', () => setNsfw(true));
+    $('#manga-enable-nsfw')?.addEventListener('click', () => setNsfw(false));
     els.mangaChapters.innerHTML = '';
     els.mangaChaptersMeta.textContent = '';
     els.mangaWorkStatus.textContent = '';
@@ -1797,7 +1807,7 @@ function closeReader() {
 
 async function openReader(chapterId) {
   if (!chapterId) return;
-  if (!state.nsfwEnabled && state.mangaWork?.nsfw) return;
+  if (state.nsfwEnabled && state.mangaWork?.nsfw) return;
   els.reader.classList.remove('hidden');
   document.body.classList.add('locked');
   els.readerBody.scrollTop = 0;

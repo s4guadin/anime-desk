@@ -7,8 +7,9 @@ navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
 comentários por anime. Tem também a aba **Mangás**, alimentada pelo catálogo
 público do **Nexus** (`nexusmangas.com`): busca, filtros, ficha da obra e
 leitor de capítulos (páginas webp em leitura vertical, ou texto em novels), com
-um interruptor **NSFW** no topo (ligado por padrão) que mostra ou esconde as
-obras adultas. E o **Perfil** (nome + senha): cria perfil, entra, mantém a
+um botão de **olho NSFW** ao lado do **Buscar** (ativo por padrão) que esconde
+as obras adultas — desligado, elas aparecem. E o **Perfil** (nome + senha):
+cria perfil, entra, mantém a
 sessão salva no navegador e, se a senha for perdida, manda a pessoa para o
 Discord do site.
 
@@ -173,20 +174,23 @@ cache em memória de 5 minutos. Capas e páginas ficam em
 
 ## NSFW (ativar/desativar)
 
-Botão **NSFW ON / NSFW OFF** no topo, ao lado de **Mangás**. Vem **ligado por
-padrão**: sem nada no `localStorage`, o site mostra o catálogo completo. A
-escolha fica em `localStorage["anime-desk-nsfw"]` (`'1'` ligado, `'0'`
-desligado) e vale por navegador.
+Botão só com o **olho**, ao lado do **Buscar** na barra de filtros de
+**Mangás** (fora da barra do topo). Vem **ativo por padrão**: sem nada no
+`localStorage`, o conteúdo adulto não aparece. A escolha fica em
+`localStorage["anime-desk-nsfw"]` (`'1'` ativo, `'0'` desativado) e vale por
+navegador. O ícone mostra o estado: **olho riscado** com o sistema ativo
+(conteúdo oculto) e **olho aberto** (realçado) com o sistema desativado
+(conteúdo adulto visível).
 
-- **Ligado (padrão)**: catálogo e ficha mostram tudo; obras adultas ganham o
-  selo **18+** no cartão (e em **Continuar lendo**) e o chip **18+ NSFW** na
-  ficha.
-- **Desligado**: o catálogo chama `GET /api/manga?...&nsfw=0` e o servidor
+- **Ativo (padrão)**: o catálogo chama `GET /api/manga?...&nsfw=0` e o servidor
   filtra no Nexus por `content_ratings=not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}`
   (o gênero **Hentai** também some do seletor), com total e paginação já sem
   essas obras. Se a obra adulta estiver aberta, a ficha vira um aviso com o
-  botão **Ativar NSFW e ver**; o leitor não abre; obras adultas em **Continuar
-  lendo** ficam ocultas (o selo `nsfw` é guardado no favorito/progresso).
+  botão **Desativar NSFW e ver**; o leitor não abre; obras adultas em
+  **Continuar lendo** ficam ocultas (o selo `nsfw` é guardado no
+  favorito/progresso).
+- **Desativado**: o catálogo mostra tudo; obras adultas ganham o selo **18+**
+  no cartão (e em **Continuar lendo**) e o chip **18+ NSFW** na ficha.
 - **O que conta como NSFW**: obra do Nexus cujo `content_rating` ou
   `content_ratings` traga `ADULT`, `EROTICA` ou `SEXUAL_VIOLENCE`, ou que tenha
   o gênero `Hentai`. `GORE` e `SUGGESTIVE` continuam visíveis. O JSON do
@@ -461,7 +465,7 @@ O script sobe o servidor se precisar e abre um quick tunnel
   `anime-desk-manga-favorites`, `anime-desk-manga-progress`,
   `anime-desk-audio`, `anime-desk-comment-name`, `anime-desk-account`
   (token + nome do perfil logado), `anime-desk-nsfw` (`'1'`/`'0'`, ausente =
-  ligado).
+  ativo, conteúdo adulto oculto).
 - Contas são locais ao site (KV/JSON): não há e-mail, verificação nem
   recuperação automática de senha — quem perde a senha é levado ao Discord do
   site. Não existe sincronização entre contas e os favoritos/progresso locais
