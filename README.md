@@ -159,6 +159,10 @@ cache em memória de 5 minutos. Capas e páginas ficam em
   cartão e o botão **♡ Favoritar** na ficha (chaves
   `anime-desk-manga-favorites` e `anime-desk-manga-progress` no mesmo
   `library.js`).
+- **Voltar para a lista onde parou**: ao abrir uma obra (ou sair do leitor e
+  voltar), a aba **Mangás** guarda a rolagem da página (`window.scrollY`), o
+  filtro e a página atual; **← Mangás** (ou o botão **Mangás** do topo com a
+  ficha aberta) devolve a lista exatamente na mesma altura, sem recarregar.
 - **Ficha da obra** (`#manga-work-view`): capa, título, título alternativo,
   meta (tipo, ano, status, demografia, nº de capítulos, nota), gêneros
   clicáveis (filtram o catálogo), roteiro/arte, sinopse, **♡ Favoritar** e

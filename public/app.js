@@ -177,6 +177,7 @@ const state = {
   mangaGenres: [],
   mangaWork: null,
   mangaReturn: 'manga',
+  mangaScrollY: 0,
   pendingChapter: null,
   chapter: null,
   readerRestoring: false,
@@ -207,7 +208,7 @@ function cardSub(item) {
 
 /* ---------- navegação ---------- */
 
-function showView(name) {
+function showView(name, { keepScroll = false } = {}) {
   els.homeView.classList.toggle('hidden', name !== 'home');
   els.browseView.classList.toggle('hidden', name !== 'browse');
   els.listView.classList.toggle('hidden', name !== 'list');
@@ -226,7 +227,7 @@ function showView(name) {
     stopHeroTimer();
   }
   if (name === 'list') renderListView();
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (!keepScroll) window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function goHome() {
@@ -1509,6 +1510,7 @@ function renderMangaContinue() {
 }
 
 function openManga({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1 } = {}) {
+  state.mangaScrollY = 0;
   state.manga.q = q;
   state.manga.genre = genre;
   state.manga.type = type;
@@ -1602,6 +1604,10 @@ async function openMangaWork(ref, from = 'manga', opts = {}) {
   state.mangaReturn = from;
   state.mangaWork = null;
   state.pendingChapter = opts.chapterId || null;
+  // guarda onde a lista de mangás estava para voltar exatamente ali depois
+  if (!els.mangaView.classList.contains('hidden')) {
+    state.mangaScrollY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+  }
 
   showView('manga-work');
   els.mangaWorkHead.classList.add('hidden');
@@ -2323,13 +2329,24 @@ if (DISCORD_URL) {
   els.authHint.textContent = 'Perdeu a senha? Fale com a gente no Discord do site para recuperar o perfil.';
 }
 
-els.mangaBtn.addEventListener('click', () => openManga({}));
+els.mangaBtn.addEventListener('click', () => {
+  // saindo da ficha de um mangá pelo botão do topo: volta para a lista onde parou
+  if (els.mangaWorkView && !els.mangaWorkView.classList.contains('hidden')) {
+    els.mangaWorkBack.click();
+    return;
+  }
+  openManga({});
+});
 els.nsfwBtn?.addEventListener('click', () => setNsfw(!state.nsfwEnabled));
 els.mangaBack.addEventListener('click', goHome);
 els.mangaWorkBack.addEventListener('click', () => {
-  showView('manga');
+  showView('manga', { keepScroll: true });
   renderMangaContinue();
   if (!state.manga.loaded) loadManga();
+  const y = state.mangaScrollY || 0;
+  requestAnimationFrame(() => {
+    window.scrollTo({ top: y, behavior: 'auto' });
+  });
 });
 
 els.mangaForm.addEventListener('submit', (event) => {
