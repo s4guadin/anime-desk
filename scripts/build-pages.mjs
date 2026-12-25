@@ -35,7 +35,7 @@ for (const ref of ['config.js', 'vendor/hls.min.js', 'library.js', 'app.js', 'st
   if (!html.includes(ref)) throw new Error(`index.html sem ${ref}`);
 }
 
-const expected = ['index.html', 'style.css', 'app.js', 'library.js', 'config.js', 'vendor/hls.min.js'];
+const expected = ['index.html', 'style.css', 'app.js', 'library.js', 'bg.svg', 'config.js', 'vendor/hls.min.js'];
 const shipped = new Set(await readdir(out));
 for (const name of expected) {
   if (!name.includes('/') && !shipped.has(name)) throw new Error(`dist-pages sem ${name}`);

@@ -41,6 +41,17 @@ Variáveis de ambiente:
 | `ANIMEFIRE_API` | `https://api.animefire.one` | Base da API do provedor                 |
 | `ANIMEFIRE_SITE`| `https://animefire.one`     | Origem enviada ao CDN nos cabeçalhos    |
 
+## Background
+
+- `public/bg.svg`: cena noturna original em SVG (céu, estrelas, aurora, lua,
+  colinas, torii, skyline com janelas acesas e uma mesa com monitor/abajur),
+  usada em `#site-bg` fixo atrás do conteúdo (1500×1000, `slice`).
+- `#site-bg` em `index.html` + CSS em `style.css`: `bg.svg` em `cover` com
+  gradientes de marca por cima, três auroras desfocadas (`bg-aurora a1/a2/a3`)
+  com deriva lenta de 26–40 s, screentone de pontos, vinheta e degradê escuro
+  na base. `prefers-reduced-motion` desliga a animação (regra global já
+  existente). Sem JS envolvido; o `body` fica só com a cor `--bg`.
+
 ## Home
 
 - **Hero** com os destaques do AnimeFire (backdrop, título, ano, status, áudio
@@ -206,6 +217,7 @@ anime-desk/
 │  └─ wrangler.toml        # binding COMMENTS (KV)
 ├─ public/
 │  ├─ index.html           # home, catálogo, Minha lista, página do anime (com comentários) e player
+│  ├─ bg.svg               # background personalizado (cena noturna original)
 │  ├─ config.js            # base da API (vazio no local; gerado no build)
 │  ├─ library.js           # favoritos e "continuar assistindo" (localStorage)
 │  ├─ app.js               # hero em slides, fileiras, busca, temporadas, episódios, player, listas, comentários
