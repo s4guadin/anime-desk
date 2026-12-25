@@ -1,18 +1,21 @@
 // Monta o site estático para GitHub Pages em dist-pages/.
 // A API/HLS vêm do Cloudflare Worker (ANIME_DESK_API).
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const publicDir = path.join(root, 'public');
 const out = path.join(root, 'dist-pages');
 const api = String(process.env.ANIME_DESK_API || '').trim().replace(/\/+$/, '');
 
 await rm(out, { recursive: true, force: true });
 await mkdir(path.join(out, 'vendor'), { recursive: true });
 
-for (const name of ['index.html', 'style.css', 'app.js']) {
-  await cp(path.join(root, 'public', name), path.join(out, name));
+// Copia tudo de public/ menos o config.js local, que é gerado abaixo.
+for (const name of await readdir(publicDir)) {
+  if (name === 'config.js') continue;
+  await cp(path.join(publicDir, name), path.join(out, name), { recursive: true });
 }
 
 await cp(
@@ -28,8 +31,14 @@ await writeFile(
 await writeFile(path.join(out, '.nojekyll'), '');
 
 const html = await readFile(path.join(out, 'index.html'), 'utf8');
-if (!html.includes('config.js') || !html.includes('vendor/hls.min.js')) {
-  throw new Error('index.html sem config.js ou vendor/hls.min.js');
+for (const ref of ['config.js', 'vendor/hls.min.js', 'library.js', 'app.js', 'style.css']) {
+  if (!html.includes(ref)) throw new Error(`index.html sem ${ref}`);
+}
+
+const expected = ['index.html', 'style.css', 'app.js', 'library.js', 'config.js', 'vendor/hls.min.js'];
+const shipped = new Set(await readdir(out));
+for (const name of expected) {
+  if (!name.includes('/') && !shipped.has(name)) throw new Error(`dist-pages sem ${name}`);
 }
 
 console.log(`dist-pages pronto (API=${api || 'mesma origem'})`);

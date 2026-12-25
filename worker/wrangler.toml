@@ -1,5 +1,7 @@
 name = "anime-desk-proxy"
 main = "worker.js"
 compatibility_date = "2026-12-22"
-account_id = "f9ed75e2e77871404810e776918ceeca"
 workers_dev = true
+
+# account_id não fica no repo: o wrangler usa a conta autenticada
+# (`npx wrangler login`) ou a variável CLOUDFLARE_ACCOUNT_ID no ambiente.

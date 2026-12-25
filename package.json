@@ -9,7 +9,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "pages": "node scripts/build-pages.mjs"
+    "pages": "node scripts/build-pages.mjs",
+    "check": "node --check server.js && node --check src/animefire.js && node --check shared/animefire-core.js && node --check worker/worker.js && node --check scripts/build-pages.mjs && node --check public/app.js && node --check public/library.js",
+    "test": "node --test tests/"
   },
   "dependencies": {
     "express": "^4.21.2",

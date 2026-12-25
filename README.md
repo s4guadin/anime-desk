@@ -2,8 +2,8 @@
 
 Catálogo e player de anime no estilo de site de streaming, com um provedor só:
 o **AnimeFire** (`animefire.one`). Home com destaques e fileiras, busca com
-filtros, página do anime com temporadas e episódios organizados, e player HLS
-no navegador.
+filtros, página do anime com temporadas e episódios organizados, player HLS no
+navegador, favoritos e "continuar assistindo" (salvos no próprio navegador).
 
 ## Stack
 
@@ -14,6 +14,11 @@ no navegador.
 - hls.js no navegador (servido pelo próprio app em `/vendor/hls.min.js`)
 - Proxy HLS no servidor: o CDN de vídeo só aceita a origem do AnimeFire, então
   playlists e segmentos passam por `/api/animefire/hls/…`
+- `shared/animefire-core.js`: cliente, normalização e regras do proxy
+  compartilhados entre o servidor Node (`src/animefire.js`) e o Cloudflare
+  Worker (`worker/worker.js`) — uma implementação só
+- `tests/` com `node --test` (sem dependências): núcleo, Worker e
+  `public/library.js`
 
 ## Instalação
 
@@ -37,6 +42,11 @@ Variáveis de ambiente:
 - **Hero** com os destaques do AnimeFire (backdrop, título, ano, status, áudio
   e sinopse), troca automática a cada 9s, botões **Ver episódios** e
   **Assistir ep. 1**, e marcadores para pular de destaque.
+- **Continuar assistindo**: fileira local (não vem da API) com os animes em
+  andamento, capa, episódio e barra de progresso; clicar abre o episódio e
+  retoma do minuto salvo.
+- **Meus favoritos**: fileira local com os animes favoritados; clicar abre a
+  página do anime.
 - **Barra de gêneros**: os 24 gêneros do catálogo (Ação, Aventura, Comédia…)
   abrem o catálogo já filtrado; **Todos** abre o catálogo completo.
 - **Fileiras** vindas dos carrosséis do AnimeFire: Novos episódios, Novos
@@ -47,7 +57,33 @@ Variáveis de ambiente:
   `tag-idol`, `tag-animals`, `tag-guns`).
 - **Novos episódios** mostra cartões de episódio (`EP 9`) e abre direto no
   player do episódio, na temporada certa.
-- Cartões de anime abrem a página do anime.
+- Cartões de anime abrem a página do anime; o coração no canto do cartão
+  (♡/♥) favorita ou desfavorita sem sair da fileira.
+
+## Favoritos e continuar assistindo
+
+Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
+`window.AnimeDeskLibrary`). Não há conta nem escrita no servidor.
+
+- **Favoritar**: coração no cartão de anime (fileiras, catálogo, busca e
+  favoritos) ou botão **♡ Favoritar / ♥ Nos favoritos** na página do anime.
+  Guarda `{ id, title, cover, year, status, audio, addedAt }`; até 200 itens,
+  mais recente primeiro.
+- **Progresso**: um registro por anime em `anime-desk-progress`
+  (`{ animeId, animeTitle, cover, episodeId, season, number, episodeTitle,
+  audio, currentTime, duration, updatedAt }`), até 60 animes.
+  - Gravado a cada ~4s de reprodução, ao pausar, fechar o player, trocar de
+    episódio/faixa, ao esconder a aba e ao terminar.
+  - Ao abrir um episódio com progresso salvo, o player retoma do tempo salvo
+    (mínimo de 10s assistidos, ignorado nos últimos 5s antes do fim) e mantém
+    a faixa de áudio salva quando ela está online.
+  - Ao terminar um episódio com `nextEpisode`, o registro passa a apontar para
+    o próximo episódio; no último episódio, o registro é removido.
+  - Página do anime: botão **Continuar EP N · NN%**, barra de progresso nos
+    cartões de episódio e `%` no rótulo do episódio.
+  - Home: fileira **Continuar assistindo** com barra e percentual.
+- Storage corrompido, cheio ou indisponível (modo privado) é tratado como
+  lista vazia; nenhuma função lança.
 
 ## Catálogo e busca
 
@@ -65,11 +101,12 @@ Variáveis de ambiente:
 ## Página do anime
 
 - Cabeçalho com capa, título, títulos alternativos, nota (0–10), ano, status,
-  áudio, classificação etária, total de episódios, gêneros e sinopse — tudo da
-  ficha `/anime/:id` do AnimeFire.
+  áudio, classificação etária, total de episódios, gêneros, sinopse e as ações
+  **Favoritar** e **Continuar EP N**.
 - **Escolha seu episódio**: uma aba por temporada (`T1`, `T2`…), episódios em
   ordem crescente de número, com **still próprio de cada episódio**, número
   (`Ep. 1`) e título. A capa do anime só entra quando o episódio não tem still.
+  Episódio em andamento mostra a barra de progresso.
 - Clicar num episódio abre o player no modal, já na faixa de áudio preferida
   (padrão: dublado quando existe; a última escolha fica em
   `localStorage["anime-desk-audio"]`).
@@ -96,6 +133,8 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
   `Content-Type` original e `Range` (206) repassado.
 - hls.js com recuperação de erro (2 tentativas: rede recarrega, mídia recupera);
   em navegador sem MSE cai no HLS nativo (Safari).
+- Retomada: `Retomando de mm:ss` aparece no rodapé do modal ao pular para o
+  ponto salvo.
 
 ## Rotas da API
 
@@ -113,15 +152,35 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 ```
 anime-desk/
 ├─ package.json
-├─ server.js          # rotas HTTP e proxy
+├─ server.js               # rotas HTTP Express e proxy (Node)
+├─ shared/
+│  └─ animefire-core.js    # provedor + normalização + regras do proxy HLS
 ├─ src/
-│  └─ animefire.js    # provedor: home, catálogo/busca, ficha, episódio, proxy HLS
+│  └─ animefire.js         # invólucro Node do núcleo (node:stream)
+├─ worker/
+│  ├─ worker.js            # invólucro Worker: CORS, rotas, Response em stream
+│  └─ wrangler.toml
 ├─ public/
-│  ├─ index.html      # home, catálogo, página do anime e modal do player
-│  ├─ app.js          # hero, fileiras, busca, temporadas, episódios, player
+│  ├─ index.html           # home, catálogo, página do anime e modal do player
+│  ├─ config.js            # base da API (vazio no local; gerado no build)
+│  ├─ library.js           # favoritos e "continuar assistindo" (localStorage)
+│  ├─ app.js               # hero, fileiras, busca, temporadas, episódios, player
 │  └─ style.css
+├─ scripts/
+│  └─ build-pages.mjs      # gera dist-pages/ (copia public/ e injeta config.js)
+├─ tests/
+│  ├─ core.test.mjs        # núcleo compartilhado (fetch stub)
+│  ├─ worker.test.mjs      # rotas, CORS e proxy HLS do Worker
+│  └─ library.test.mjs     # favoritos/progresso em localStorage (vm)
 └─ deploy/
    └─ cloudflare-tunnel.ps1
+```
+
+## Testes e verificação
+
+```bash
+npm run check    # node --check em todos os arquivos JS
+npm test         # node --test tests/  (35 testes, sem dependências)
 ```
 
 ## Deploy
@@ -133,7 +192,7 @@ Cloudflare Worker como backend.
 ### GitHub Pages + Cloudflare Worker
 
 - `https://s4guadin.github.io/anime-desk/` — frontend estático (`public/`),
-  publicado na branch `gh-pages` (git push a partir de `dist-pages/`).
+  publicado na branch `gh-pages` (conteúdo de `dist-pages/`).
 - `https://anime-desk-proxy.saguasclient.workers.dev` — Worker em
   `worker/worker.js`, com as mesmas rotas `/api/*` do `server.js` (home,
   catálogo, busca, ficha, episódio e proxy HLS com Range).
@@ -141,12 +200,19 @@ Cloudflare Worker como backend.
   (`scripts/build-pages.mjs`) ele recebe a URL do Worker, no Node local fica
   vazio e as chamadas usam a mesma origem.
 - O Worker aceita CORS apenas de `https://s4guadin.github.io` e
-  `http://localhost:3000`.
+  `http://localhost:3000` / `http://127.0.0.1:3000`.
 
 ```bash
-npm run pages                                   # gera dist-pages/
-cd worker && npx wrangler@4.176.1 deploy        # republica o Worker
+ANIME_DESK_API=https://anime-desk-proxy.saguasclient.workers.dev npm run pages
+# publique o conteúdo de dist-pages/ na branch gh-pages (site de Pages)
+
+# Worker: o wrangler usa a conta autenticada, ou CLOUDFLARE_ACCOUNT_ID no ambiente
+cd worker && npx wrangler@4.176.1 login && npx wrangler@4.176.1 deploy
 ```
+
+O `worker/wrangler.toml` não guarda `account_id`; o deploy usa a sessão do
+`wrangler login` ou a variável `CLOUDFLARE_ACCOUNT_ID`. `npx wrangler deploy
+--dry-run` valida o bundle (inclui o import de `../shared/animefire-core.js`).
 
 ### Render (plano free)
 
@@ -189,3 +255,6 @@ O script sobe o servidor se precisar e abre um quick tunnel
 - Faixas marcadas `is_offline` não aparecem no player; episódio sem nenhuma
   faixa online mostra "Sem stream disponível para este episódio".
 - A API do AnimeFire é pública; o app só lê (nenhum POST/PUT).
+- Favoritos e progresso são por navegador/perfil: não sincronizam entre
+  dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
+  `anime-desk-audio`.
