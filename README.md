@@ -176,11 +176,13 @@ cache em memória de 5 minutos. Capas e páginas ficam em
 
 Botão só com o **olho**, ao lado do **Buscar** na barra de filtros de
 **Mangás** (fora da barra do topo). Vem **ativo por padrão**: sem nada no
-`localStorage`, o conteúdo adulto não aparece. A escolha fica em
-`localStorage["anime-desk-nsfw"]` (`'1'` ativo, `'0'` desativado) e vale por
-navegador. O ícone mostra o estado: **olho riscado** com o sistema ativo
-(conteúdo oculto) e **olho aberto** (realçado) com o sistema desativado
-(conteúdo adulto visível).
+`localStorage`, o botão aparece como **olho riscado** (roxo) e o conteúdo adulto
+não aparece. A escolha fica em `localStorage["anime-desk-nsfw-v2"]` (`'1'`
+ativo/oculto, `'0'` desativado/visível) e vale por navegador; a chave antiga
+`anime-desk-nsfw`, de quando o valor era invertido, é descartada no load. O
+ícone mostra o estado: **olho riscado** com o sistema ativo (conteúdo oculto) e
+**olho aberto** (realçado em rosa) com o sistema desativado (conteúdo adulto
+visível).
 
 - **Ativo (padrão)**: o catálogo chama `GET /api/manga?...&nsfw=0` e o servidor
   filtra no Nexus por `content_ratings=not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}`
@@ -464,8 +466,8 @@ O script sobe o servidor se precisar e abre um quick tunnel
   dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
   `anime-desk-manga-favorites`, `anime-desk-manga-progress`,
   `anime-desk-audio`, `anime-desk-comment-name`, `anime-desk-account`
-  (token + nome do perfil logado), `anime-desk-nsfw` (`'1'`/`'0'`, ausente =
-  ativo, conteúdo adulto oculto).
+  (token + nome do perfil logado), `anime-desk-nsfw-v2` (`'1'`/`'0'`, ausente
+  = ativo, conteúdo adulto oculto; a antiga `anime-desk-nsfw` é removida).
 - Contas são locais ao site (KV/JSON): não há e-mail, verificação nem
   recuperação automática de senha — quem perde a senha é levado ao Discord do
   site. Não existe sincronização entre contas e os favoritos/progresso locais
