@@ -170,10 +170,11 @@ async function addComment(request, env, animeId) {
   if (!check.ok) return jsonResponse(request, { error: check.error }, check.status);
 
   const ipHash = await hashIp(request.headers.get('CF-Connecting-IP') || 'anon');
-  if (await kv.get(RATE_KEY(ipHash))) {
+  const lastPost = Number(await kv.get(RATE_KEY(ipHash))) || 0;
+  if (Date.now() - lastPost < COMMENT_INTERVAL_MS) {
     return jsonResponse(request, { error: 'aguarde alguns segundos para comentar de novo' }, 429);
   }
-  await kv.put(RATE_KEY(ipHash), '1', {
+  await kv.put(RATE_KEY(ipHash), String(Date.now()), {
     expirationTtl: Math.max(60, Math.ceil(COMMENT_INTERVAL_MS / 1000)),
   });
 
