@@ -1782,95 +1782,65 @@ video {
   position: fixed;
   inset: 0;
   z-index: 70;
-  display: flex;
-  flex-direction: column;
   background: #06070c;
 }
 
-.reader-bar {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
+.reader-back,
+.reader-nav {
+  position: fixed;
+  z-index: 72;
+  display: inline-flex;
   align-items: center;
-  gap: 10px 14px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(8, 10, 16, 0.94);
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 16, 0.55);
+  color: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.reader-bar .ghost,
-.reader-foot .ghost,
-.reader-foot .primary {
-  padding: 9px 16px;
+.reader-back {
+  top: 14px;
+  left: 14px;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
   font-size: 12.5px;
+  font-weight: 600;
 }
 
-.reader-bar button:disabled,
-.reader-foot button:disabled {
-  opacity: 0.35;
-  cursor: default;
-  transform: none;
+.reader-back:hover { background: rgba(139, 92, 246, 0.28); border-color: rgba(139, 92, 246, 0.6); color: #fff; }
+
+.reader-nav {
+  top: 50%;
+  width: 46px;
+  height: 64px;
+  padding: 0 0 4px;
+  border-radius: 14px;
+  font-size: 30px;
+  line-height: 1;
+  transform: translateY(-50%);
 }
 
-.reader-title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1 1 220px;
-}
+.reader-nav-prev { left: 12px; }
+.reader-nav-next { right: 12px; }
 
-.reader-title strong {
-  font-size: 14px;
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reader-title .muted { font-size: 12px; }
-
-.reader-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.reader-tools select {
-  height: 38px;
-  max-width: 260px;
-  padding: 0 32px 0 13px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background-color: rgba(255, 255, 255, 0.05);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-  outline: none;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
-
-.reader-tools select option { background: #10131c; color: var(--text); }
+.reader-nav:hover:not(:disabled) { background: rgba(139, 92, 246, 0.28); border-color: rgba(139, 92, 246, 0.6); color: #fff; }
+.reader-nav:disabled { opacity: 0.16; cursor: default; pointer-events: none; }
 
 .reader-body {
-  flex: 1 1 auto;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 16px 12px 40px;
+  gap: 6px;
+  padding: 0 0 28px;
   overscroll-behavior: contain;
 }
 
@@ -1912,20 +1882,23 @@ video {
   white-space: pre-wrap;
 }
 
-.reader-status { margin: 0 auto 8px; padding: 0 16px; font-size: 12.5px; text-align: center; }
-.reader-status:empty { display: none; }
-
-.reader-foot {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 12px 16px 16px;
-  border-top: 1px solid var(--line);
-  background: rgba(8, 10, 16, 0.94);
+.reader-status {
+  position: fixed;
+  z-index: 73;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(8, 10, 16, 0.82);
+  font-size: 12.5px;
+  text-align: center;
+  pointer-events: none;
 }
+
+.reader-status:empty { display: none; }
 
 /* ---------- perfil (nome + senha) ---------- */
 
@@ -2139,14 +2112,12 @@ video {
   #manga-form button[type="submit"] { flex: 1 1 auto; }
   .manga-chapters { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
 
-  .reader-bar { padding: 8px 12px; gap: 8px 10px; }
-  .reader-title { flex: 1 1 100%; }
-  .reader-tools { flex: 1 1 100%; }
-  .reader-tools select { flex: 1 1 120px; max-width: none; }
-  .reader-body { padding: 10px 0 28px; gap: 2px; }
+  .reader-body { gap: 2px; padding-bottom: 18px; }
   .reader-page { border-radius: 0; }
-  .reader-foot { padding: 10px 12px 12px; gap: 8px; }
-  .reader-foot button { flex: 1 1 auto; }
+  .reader-back { top: 10px; left: 10px; height: 36px; padding: 0 12px; font-size: 12px; }
+  .reader-nav { width: 38px; height: 54px; font-size: 26px; border-radius: 12px; }
+  .reader-nav-prev { left: 8px; }
+  .reader-nav-next { right: 8px; }
 
   main { padding: 14px 14px 50px; }
 

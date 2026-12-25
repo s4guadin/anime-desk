@@ -247,3 +247,40 @@ test('progresso de mangá: um registro por obra, exige workId e chapterId', () =
   assert.equal(lib.getMangaProgress('w1'), null);
   assert.equal(lib.getAllMangaProgress().length, 1);
 });
+
+test('progresso de mangá guarda a posição exata (página, fração e rolagem) com limites', () => {
+  const lib = loadLibrary(memoryStorage());
+  lib.saveMangaProgress({
+    workId: 'w1', slug: 'ok', title: 'Mangá', chapterId: 'c1', number: 1,
+    page: 7, pageRatio: 0.35, scrollRatio: 0.42,
+  });
+  const rec = lib.getMangaProgress('w1');
+  assert.equal(rec.page, 7);
+  assert.equal(rec.pageRatio, 0.35);
+  assert.equal(rec.scrollRatio, 0.42);
+
+  // valores fora da faixa são limitados; lixo vira 0
+  lib.saveMangaProgress({
+    workId: 'w1', chapterId: 'c1', number: 1,
+    page: -3, pageRatio: 3, scrollRatio: -1,
+  });
+  const clamped = lib.getMangaProgress('w1');
+  assert.equal(clamped.page, 0);
+  assert.equal(clamped.pageRatio, 1);
+  assert.equal(clamped.scrollRatio, 0);
+
+  lib.saveMangaProgress({ workId: 'w1', chapterId: 'c1', number: 1, page: 'x', pageRatio: 'y', scrollRatio: null });
+  const zeroed = lib.getMangaProgress('w1');
+  assert.equal(zeroed.page, 0);
+  assert.equal(zeroed.pageRatio, 0);
+  assert.equal(zeroed.scrollRatio, 0);
+
+  // registro antigo (sem os campos) continua válido
+  const storage = memoryStorage({
+    [lib.MANGA_PROGRESS_KEY]: JSON.stringify([{ workId: 'w0', title: 'Antigo', chapterId: 'c0', number: 1 }]),
+  });
+  const old = loadLibrary(storage).getMangaProgress('w0');
+  assert.equal(old.page, 0);
+  assert.equal(old.pageRatio, 0);
+  assert.equal(old.scrollRatio, 0);
+});

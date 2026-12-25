@@ -153,22 +153,31 @@ cache em memória de 5 minutos. Capas e páginas ficam em
   (`Prefer: count=exact`). Cartões mostram capa, título, ano, status, tipo e
   quantidade de capítulos (RPC `get_chapter_counts_by_work`).
 - **Continuar lendo**: fileira no topo da aba com as obras abertas no leitor
-  (um registro por obra), capa, `Cap. N` e **✕** para remover; clicar reabre o
-  último capítulo. Favoritos de mangá usam o coração no cartão e o botão
-  **♡ Favoritar** na ficha (chaves `anime-desk-manga-favorites` e
-  `anime-desk-manga-progress` no mesmo `library.js`).
+  (um registro por obra), capa, `Cap. N · pág. X` (quando já passou da primeira
+  página) e **✕** para remover; clicar reabre o último capítulo **na página e na
+  fração exatas em que a leitura parou**. Favoritos de mangá usam o coração no
+  cartão e o botão **♡ Favoritar** na ficha (chaves
+  `anime-desk-manga-favorites` e `anime-desk-manga-progress` no mesmo
+  `library.js`).
 - **Ficha da obra** (`#manga-work-view`): capa, título, título alternativo,
   meta (tipo, ano, status, demografia, nº de capítulos, nota), gêneros
   clicáveis (filtram o catálogo), roteiro/arte, sinopse, **♡ Favoritar** e
   **Ler cap. N** / **Continuar cap. N**, seguida da lista de capítulos em ordem
   (`Cap. N · rótulo` + título ou data), com o último capítulo lido marcado.
-- **Leitor** (`#reader`, camada em tela cheia): barra com **← Sair**, obra,
-  capítulo, **‹ Cap. ant.**, seletor com todos os capítulos, **Cap. próx. ›**;
-  corpo com rolagem vertical — uma `<img>` por página webp (largura máxima
-  860 px, `loading="lazy"` da 4ª em diante, `referrerpolicy="no-referrer"`), ou
-  parágrafos quando `is_novel`; rodapé com capítulo anterior, **↑ Topo** e
-  próximo capítulo. `Esc` fecha. Ao abrir um capítulo, o progresso é salvo e a
-  ficha passa a mostrar **Continuar cap. N**.
+- **Leitor** (`#reader`, camada em tela cheia, o mais limpo possível): só três
+  botões flutuantes — **← Mangá** (volta para a ficha da obra), **‹** (página
+  anterior) e **›** (próxima página); sem barra de título, seletor de capítulo
+  nem rodapé. Corpo com rolagem vertical — uma `<img>` por página webp (largura
+  máxima 860 px, `loading="lazy"` da 4ª em diante, `referrerpolicy="no-referrer"`),
+  ou parágrafos quando `is_novel`. Setas ←/→ também viram página e `Esc` volta
+  para o mangá. A posição é salva continuamente (ao rolar e ao sair) como
+  `page` (índice 0-based), `pageRatio` (fração dentro da página) e `scrollRatio`
+  no registro de `anime-desk-manga-progress` do capítulo; ao reabrir o mesmo
+  capítulo (botão **Continuar cap. N**, ficha ou fileira **Continuar lendo**,
+  inclusive depois de recarregar o site) o leitor espera as imagens até a
+  página salva e rola até exatamente aquele ponto; trocar de capítulo começa do
+  topo. Ao abrir um capítulo, o progresso é salvo e a ficha passa a mostrar
+  **Continuar cap. N**.
 - O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
   (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
 

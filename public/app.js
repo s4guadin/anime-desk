@@ -78,15 +78,9 @@ const els = {
   mangaWorkStatus: $('#manga-work-status'),
   reader: $('#reader'),
   readerClose: $('#reader-close'),
-  readerWork: $('#reader-work'),
-  readerChapter: $('#reader-chapter'),
   readerPrev: $('#reader-prev'),
   readerNext: $('#reader-next'),
-  readerSelect: $('#reader-select'),
   readerBody: $('#reader-body'),
-  readerTop: $('#reader-top'),
-  readerPrevEnd: $('#reader-prev-end'),
-  readerNextEnd: $('#reader-next-end'),
   readerStatus: $('#reader-status'),
   animeView: $('#anime-view'),
   animeBack: $('#anime-back'),
@@ -185,6 +179,8 @@ const state = {
   mangaReturn: 'manga',
   pendingChapter: null,
   chapter: null,
+  readerRestoring: false,
+  readerToken: 0,
 };
 
 /* ---------- utilidades ---------- */
@@ -1483,7 +1479,8 @@ function renderMangaContinue() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'poster continue-card';
-    const label = `Cap. ${rec.number}${rec.chapterLabel ? ` · ${rec.chapterLabel}` : ''}`;
+    const pageLabel = rec.page > 0 ? ` · pág. ${rec.page + 1}` : '';
+    const label = `Cap. ${rec.number}${rec.chapterLabel ? ` · ${rec.chapterLabel}` : ''}${pageLabel}`;
     card.innerHTML = `
       <div class="poster-img" style="background-image:url('${escapeHtml(rec.cover || '')}')">
         ${rec.number ? `<span class="poster-score">CAP ${escapeHtml(rec.number)}</span>` : ''}
@@ -1772,35 +1769,204 @@ function renderMangaChapters() {
 
 /* ---------- leitor de mangá ---------- */
 
-function setReaderNav(data) {
-  const chapter = data.chapter || {};
-  const work = data.work || {};
-  els.readerWork.textContent = work.title || 'Mangá';
-  els.readerChapter.textContent = chapter.title
-    ? `Cap. ${chapter.number} · ${chapter.title}`
-    : `Cap. ${chapter.number}${chapter.label ? ` · ${chapter.label}` : ''}`;
+const readerSaveTimer = { id: null };
 
-  els.readerSelect.innerHTML = (data.chapters || [])
-    .map((ch) => {
-      const text = `Cap. ${ch.number}${ch.label ? ` · ${ch.label}` : ''}${ch.title ? ` — ${ch.title}` : ''}`;
-      return `<option value="${escapeHtml(ch.id)}">${escapeHtml(text)}</option>`;
-    })
-    .join('');
-  els.readerSelect.value = chapter.id || '';
+function clampUnit(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+}
 
-  const sync = (button, target, fallback) => {
-    button.disabled = !target;
-    button.dataset.chapter = target ? target.id : '';
-    if (fallback !== undefined) button.textContent = target ? fallback(target) : fallback(null);
-  };
-  sync(els.readerPrev, data.prev || null);
-  sync(els.readerNext, data.next || null);
-  sync(els.readerPrevEnd, data.prev || null, (target) => (target ? `‹ Cap. ${target.number}` : '‹ Capítulo anterior'));
-  sync(els.readerNextEnd, data.next || null, (target) => (target ? `Cap. ${target.number} ›` : 'Fim dos capítulos'));
+function readerPageTop(img) {
+  const body = els.readerBody;
+  return img.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+}
+
+/** Posição exata no capítulo: índice da página + fração dentro dela (e fração total). */
+function currentReaderPosition() {
+  const body = els.readerBody;
+  const data = state.chapter;
+  if (!body || !data) return null;
+
+  const maxScroll = Math.max(1, body.scrollHeight - body.clientHeight);
+  const scrollTop = Math.max(0, body.scrollTop);
+  const scrollRatio = clampUnit(scrollTop / maxScroll);
+  if (data.chapter?.isNovel) return { page: 0, pageRatio: 0, scrollRatio };
+
+  const pages = [...body.querySelectorAll('img.reader-page')];
+  if (!pages.length) return { page: 0, pageRatio: 0, scrollRatio };
+
+  let index = 0;
+  for (let i = 0; i < pages.length; i += 1) {
+    const img = pages[i];
+    if (img.offsetHeight <= 0) continue; // página com erro fica display:none
+    if (readerPageTop(img) <= scrollTop + 4) index = i;
+    else break;
+  }
+  const target = pages[index];
+  const height = Math.max(1, target.offsetHeight || 0);
+  const pageRatio = clampUnit((scrollTop - readerPageTop(target)) / height);
+  return { page: index, pageRatio, scrollRatio };
+}
+
+function clearReaderSaveTimer() {
+  if (readerSaveTimer.id) {
+    clearTimeout(readerSaveTimer.id);
+    readerSaveTimer.id = null;
+  }
+}
+
+/** Grava a posição atual no registro de "Continuar lendo" (mesmo registro da obra). */
+function saveReaderPositionNow() {
+  clearReaderSaveTimer();
+  if (!lib || state.readerRestoring) return;
+  const data = state.chapter;
+  if (!data?.chapter?.id) return;
+  const work = state.mangaWork || {};
+  const source = data.work || {};
+  const workId = work.id || source.id;
+  if (!workId) return;
+  const pos = currentReaderPosition();
+  if (!pos) return;
+
+  lib.saveMangaProgress({
+    workId,
+    slug: work.slug || source.slug || '',
+    title: work.title || source.title || '',
+    cover: work.cover || source.cover || '',
+    chapterId: data.chapter.id,
+    number: data.chapter.number,
+    chapterLabel: data.chapter.label,
+    nsfw: Boolean(work.nsfw || source.nsfw),
+    page: pos.page,
+    pageRatio: pos.pageRatio,
+    scrollRatio: pos.scrollRatio,
+  });
+}
+
+function scheduleReaderSave() {
+  if (state.readerRestoring || !state.chapter) return;
+  clearReaderSaveTimer();
+  readerSaveTimer.id = setTimeout(() => {
+    readerSaveTimer.id = null;
+    saveReaderPositionNow();
+    syncReaderPageButtons();
+  }, 300);
+}
+
+/** Reposiciona o leitor na página/fração salva, esperando o layout das imagens até ela. */
+async function restoreReaderPosition(saved) {
+  const body = els.readerBody;
+  const data = state.chapter;
+  if (!body || !data || !saved) return;
+
+  if (data.chapter?.isNovel) {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    body.scrollTop = Math.round(clampUnit(saved.scrollRatio) * Math.max(0, body.scrollHeight - body.clientHeight));
+    return;
+  }
+
+  const pages = [...body.querySelectorAll('img.reader-page')];
+  if (!pages.length) return;
+  const target = Math.min(pages.length - 1, Math.max(0, Math.trunc(Number(saved.page) || 0)));
+
+  await Promise.all(pages.slice(0, target + 1).map((img) => {
+    if (img.complete) return Promise.resolve();
+    return new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+      setTimeout(resolve, 8000);
+    });
+  }));
+  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+  const el = pages[target];
+  if (!el || el.offsetHeight <= 0) return;
+  body.scrollTop = Math.round(readerPageTop(el) + clampUnit(saved.pageRatio) * el.offsetHeight);
+}
+
+function readerPages() {
+  return [...els.readerBody.querySelectorAll('img.reader-page')];
+}
+
+/** Habilita/desabilita as setas de página conforme a posição no capítulo. */
+function syncReaderPageButtons() {
+  if (!els.readerPrev || !els.readerNext) return;
+  const data = state.chapter;
+  if (!data) {
+    els.readerPrev.disabled = true;
+    els.readerNext.disabled = true;
+    return;
+  }
+  const body = els.readerBody;
+  const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+  const scrollTop = Math.max(0, body.scrollTop);
+
+  if (data.chapter?.isNovel) {
+    els.readerPrev.disabled = scrollTop <= 2;
+    els.readerNext.disabled = scrollTop >= maxScroll - 2;
+    return;
+  }
+
+  const pages = readerPages();
+  if (!pages.length) {
+    els.readerPrev.disabled = true;
+    els.readerNext.disabled = true;
+    return;
+  }
+  const pos = currentReaderPosition();
+  const index = pos ? pos.page : 0;
+  els.readerPrev.disabled = index <= 0 && scrollTop <= 4;
+  els.readerNext.disabled = index >= pages.length - 1;
+}
+
+/** Avança/volta uma página (imagem) ou uma tela no caso de novel. */
+async function gotoReaderPage(delta) {
+  const data = state.chapter;
+  if (!data) return;
+  const body = els.readerBody;
+
+  if (data.chapter?.isNovel) {
+    const step = Math.max(120, Math.round(body.clientHeight * 0.88));
+    body.scrollBy({ top: delta * step, behavior: 'smooth' });
+    setTimeout(syncReaderPageButtons, 380);
+    return;
+  }
+
+  const pages = readerPages();
+  if (!pages.length) return;
+  const pos = currentReaderPosition();
+  const base = pos ? pos.page : 0;
+  const target = Math.min(pages.length - 1, Math.max(0, base + delta));
+
+  if (target === base) {
+    // já no limite: encosta no topo ou no fim
+    body.scrollTo({ top: delta < 0 ? 0 : body.scrollHeight, behavior: 'smooth' });
+    setTimeout(syncReaderPageButtons, 380);
+    return;
+  }
+
+  const img = pages[target];
+  if (img && img.offsetHeight <= 0) {
+    img.loading = 'eager';
+    await new Promise((resolve) => {
+      if (img.complete) return resolve();
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+      setTimeout(resolve, 4000);
+    });
+    if (state.chapter !== data) return;
+  }
+  if (!img || img.offsetHeight <= 0) return;
+
+  body.scrollTo({ top: Math.max(0, Math.round(readerPageTop(img))), behavior: 'smooth' });
+  setTimeout(syncReaderPageButtons, 380);
 }
 
 function closeReader() {
   if (!els.reader || els.reader.classList.contains('hidden')) return;
+  saveReaderPositionNow();
+  clearReaderSaveTimer();
+  state.readerRestoring = false;
   els.reader.classList.add('hidden');
   els.readerBody.innerHTML = '';
   document.body.classList.remove('locked');
@@ -1812,6 +1978,11 @@ function closeReader() {
 async function openReader(chapterId) {
   if (!chapterId) return;
   if (state.nsfwEnabled && state.mangaWork?.nsfw) return;
+  const token = (state.readerToken || 0) + 1;
+  state.readerToken = token;
+  clearReaderSaveTimer();
+  state.readerRestoring = true;
+
   els.reader.classList.remove('hidden');
   document.body.classList.add('locked');
   els.readerBody.scrollTop = 0;
@@ -1823,11 +1994,17 @@ async function openReader(chapterId) {
     const res = await fetch(apiUrl(`/api/manga/chapter/${encodeURIComponent(chapterId)}`));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'falha ao abrir o capítulo');
+    if (state.readerToken !== token) return; // outro capítulo abriu no meio
 
     state.chapter = data;
-    setReaderNav(data);
     els.readerBody.innerHTML = '';
     els.readerBody.scrollTop = 0;
+
+    // Mesmo capítulo do registro salvo: retoma da página/fração exata.
+    const saved = lib && data.work?.id ? lib.getMangaProgress(data.work.id) : null;
+    const sameChapter = Boolean(saved && saved.chapterId === data.chapter.id);
+    const hasPosition = Boolean(saved && (saved.page > 0 || saved.pageRatio > 0 || saved.scrollRatio > 0));
+    const resume = sameChapter && hasPosition ? saved : null;
 
     if (data.chapter.isNovel) {
       const text = document.createElement('div');
@@ -1847,7 +2024,9 @@ async function openReader(chapterId) {
         img.src = page;
         img.alt = `Página ${index + 1}`;
         img.decoding = 'async';
-        img.loading = index < 3 ? 'eager' : 'lazy';
+        // Ao retomar mais adiante, as páginas até a salva carregam já para o
+        // layout (offsetTop) ficar certo antes de rolar até lá.
+        img.loading = (resume && index <= resume.page) || index < 3 ? 'eager' : 'lazy';
         img.referrerPolicy = 'no-referrer';
         img.addEventListener('error', () => {
           img.style.display = 'none';
@@ -1873,11 +2052,29 @@ async function openReader(chapterId) {
         number: data.chapter.number,
         chapterLabel: data.chapter.label,
         nsfw: Boolean(state.mangaWork?.nsfw || data.work?.nsfw),
+        page: resume ? resume.page : 0,
+        pageRatio: resume ? resume.pageRatio : 0,
+        scrollRatio: resume ? resume.scrollRatio : 0,
       });
       els.mangaContinue.classList.remove('hidden');
     }
+
+    if (resume) {
+      els.readerStatus.textContent = 'Voltando para onde você parou…';
+      await restoreReaderPosition(resume);
+      if (state.readerToken !== token) return;
+      els.readerStatus.textContent = '';
+    }
+    syncReaderPageButtons();
   } catch (err) {
-    els.readerBody.innerHTML = `<p class="status">${escapeHtml(err.message || 'capítulo indisponível')}</p>`;
+    if (state.readerToken === token) {
+      els.readerBody.innerHTML = `<p class="status">${escapeHtml(err.message || 'capítulo indisponível')}</p>`;
+    }
+  } finally {
+    if (state.readerToken === token) {
+      state.readerRestoring = false;
+      syncReaderPageButtons();
+    }
   }
 }
 
@@ -2159,18 +2356,11 @@ for (const select of [els.mangaGenre, els.mangaType, els.mangaStatus, els.mangaS
 }
 
 els.readerClose.addEventListener('click', closeReader);
-els.readerTop.addEventListener('click', () => {
-  els.readerBody.scrollTo({ top: 0, behavior: 'smooth' });
-});
-for (const button of [els.readerPrev, els.readerNext, els.readerPrevEnd, els.readerNextEnd]) {
-  button.addEventListener('click', () => {
-    const id = button.dataset.chapter || '';
-    if (id) openReader(id);
-  });
-}
-els.readerSelect.addEventListener('change', () => {
-  if (els.readerSelect.value) openReader(els.readerSelect.value);
-});
+els.readerPrev.addEventListener('click', () => gotoReaderPage(-1));
+els.readerNext.addEventListener('click', () => gotoReaderPage(1));
+els.readerBody.addEventListener('scroll', () => {
+  if (els.reader && !els.reader.classList.contains('hidden')) scheduleReaderSave();
+}, { passive: true });
 
 els.logo.addEventListener('click', goHome);
 els.homeBtn.addEventListener('click', goHome);
@@ -2185,6 +2375,17 @@ els.player.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && els.reader && !els.reader.classList.contains('hidden')) {
     closeReader();
+    return;
+  }
+
+  if (els.reader && !els.reader.classList.contains('hidden')) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const tag = event.target?.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        event.preventDefault();
+        gotoReaderPage(event.key === 'ArrowRight' ? 1 : -1);
+      }
+    }
     return;
   }
 
@@ -2264,10 +2465,14 @@ if (els.commentName && !els.commentName.value) els.commentName.value = readComme
 
 window.addEventListener('pagehide', () => {
   persistProgress({ force: true });
+  if (state.chapter) saveReaderPositionNow();
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') persistProgress({ force: true });
+  if (document.visibilityState === 'hidden') {
+    persistProgress({ force: true });
+    if (state.chapter) saveReaderPositionNow();
+  }
 });
 
 const savedAccount = readSavedAccount();
