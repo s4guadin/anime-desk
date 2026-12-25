@@ -1049,6 +1049,20 @@ select option { background: #12151f; color: var(--text); }
   white-space: nowrap;
 }
 
+.chip-link {
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.chip-link:hover {
+  background: rgba(139, 92, 246, 0.3);
+  border-color: rgba(139, 92, 246, 0.75);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.chip-link:active { transform: translateY(0); }
+
 .anime-desc {
   margin: 14px 0 0;
   color: rgba(226, 232, 244, 0.78);
