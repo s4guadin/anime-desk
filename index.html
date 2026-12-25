@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05060a" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="style.css?v=33" />
+  <link rel="stylesheet" href="style.css?v=35" />
 </head>
 <body>
   <div id="site-bg" aria-hidden="true">
@@ -236,30 +236,16 @@
   </div>
 
   <div id="reader" class="reader hidden" role="dialog" aria-label="Leitor de mangá">
-    <header class="reader-bar">
-      <button id="reader-close" class="ghost" type="button">← Sair</button>
-      <div class="reader-title">
-        <strong id="reader-work">—</strong>
-        <span id="reader-chapter" class="muted"></span>
-      </div>
-      <div class="reader-tools">
-        <button id="reader-prev" type="button" class="ghost">‹ Cap. ant.</button>
-        <select id="reader-select" aria-label="Capítulo"></select>
-        <button id="reader-next" type="button" class="ghost">Cap. próx. ›</button>
-      </div>
-    </header>
+    <button id="reader-close" class="reader-back" type="button" aria-label="Voltar para o mangá" title="Voltar para o mangá">← Mangá</button>
+    <button id="reader-prev" class="reader-nav reader-nav-prev" type="button" aria-label="Página anterior" title="Página anterior">‹</button>
+    <button id="reader-next" class="reader-nav reader-nav-next" type="button" aria-label="Próxima página" title="Próxima página">›</button>
     <div id="reader-body" class="reader-body"></div>
     <p id="reader-status" class="status reader-status"></p>
-    <footer class="reader-foot">
-      <button id="reader-prev-end" type="button" class="ghost">‹ Capítulo anterior</button>
-      <button id="reader-top" type="button" class="ghost">↑ Topo</button>
-      <button id="reader-next-end" type="button" class="primary">Próximo capítulo ›</button>
-    </footer>
   </div>
 
   <script src="vendor/hls.min.js"></script>
   <script src="config.js"></script>
-  <script src="library.js?v=33"></script>
-  <script src="app.js?v=33"></script>
+  <script src="library.js?v=35"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>

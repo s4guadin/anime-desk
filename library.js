@@ -9,7 +9,8 @@
  *   anime-desk-manga-favorites  [{ id, slug, title, cover, year, status, type,
  *                                  nsfw, addedAt }]
  *   anime-desk-manga-progress   [{ workId, slug, title, cover, chapterId, number,
- *                                  chapterLabel, nsfw, updatedAt }]  (um por obra)
+ *                                  chapterLabel, nsfw, page, pageRatio, scrollRatio,
+ *                                  updatedAt }]  (um por obra; posição no capítulo)
  *
  * Script clássico (sem módulo): expõe `window.AnimeDeskLibrary`.
  */
@@ -279,6 +280,11 @@
       number: Math.max(0, Math.trunc(num(entry.number))),
       chapterLabel: text(entry.chapterLabel),
       nsfw: Boolean(entry.nsfw),
+      // posição de leitura: página (índice 0-based), fração dentro dela e
+      // fração total da rolagem (novels e fallback)
+      page: Math.max(0, Math.trunc(num(entry.page))),
+      pageRatio: Math.min(1, Math.max(0, num(entry.pageRatio))),
+      scrollRatio: Math.min(1, Math.max(0, num(entry.scrollRatio))),
       updatedAt: num(entry.updatedAt) || Date.now(),
     };
   }
