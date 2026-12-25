@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#05060a" />
   <title>anime desk</title>
-  <link rel="stylesheet" href="style.css?v=29" />
+  <link rel="stylesheet" href="style.css?v=30" />
 </head>
 <body>
   <div id="site-bg" aria-hidden="true">
@@ -24,6 +24,7 @@
       <button type="submit">Buscar</button>
     </form>
     <button class="ghost" id="manga-btn" type="button">Mangás</button>
+    <button class="ghost" id="auth-btn" type="button">Entrar</button>
     <button class="ghost" id="list-btn" type="button">♥ Minha lista</button>
     <button class="ghost" id="home-btn" type="button">Início</button>
   </header>
@@ -73,6 +74,54 @@
           <h3>Favoritos<span class="row-sub" id="list-fav-count"></span></h3>
         </div>
         <div id="list-favorites" class="browse-grid"></div>
+      </div>
+    </section>
+
+    <section id="auth-view" class="hidden">
+      <button id="auth-back" class="ghost back" type="button">← Voltar</button>
+      <h2 class="browse-title">Perfil</h2>
+
+      <div id="auth-guest" class="auth-card">
+        <div class="season-tabs auth-tabs">
+          <button type="button" id="auth-tab-login" class="season-tab active">Entrar</button>
+          <button type="button" id="auth-tab-register" class="season-tab">Criar perfil</button>
+        </div>
+        <form id="auth-form" autocomplete="off">
+          <label class="auth-field">
+            <span>Nome</span>
+            <input id="auth-name" type="text" maxlength="20" autocomplete="username" placeholder="Seu nome" />
+          </label>
+          <label class="auth-field">
+            <span>Senha</span>
+            <input id="auth-password" type="password" maxlength="100" autocomplete="current-password" placeholder="Sua senha" />
+          </label>
+          <label class="auth-field hidden" id="auth-confirm-field">
+            <span>Confirmar senha</span>
+            <input id="auth-password2" type="password" maxlength="100" autocomplete="new-password" placeholder="Repita a senha" />
+          </label>
+          <p id="auth-status" class="muted auth-status"></p>
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="primary">Entrar</button>
+            <a id="auth-forgot" class="ghost auth-forgot" href="#" rel="noopener">Esqueci minha senha · Discord</a>
+          </div>
+        </form>
+        <p id="auth-hint" class="muted auth-hint">Perdeu a senha? A recuperação é feita pelo Discord do site.</p>
+      </div>
+
+      <div id="auth-profile" class="auth-card hidden">
+        <div class="profile-head">
+          <div id="profile-avatar" class="profile-avatar" aria-hidden="true">A</div>
+          <div>
+            <h3 id="profile-name">—</h3>
+            <p id="profile-since" class="muted"></p>
+          </div>
+        </div>
+        <div id="profile-stats" class="profile-stats"></div>
+        <p id="auth-profile-status" class="muted auth-status"></p>
+        <div class="auth-actions">
+          <button id="auth-list-btn" type="button" class="ghost">♥ Minha lista</button>
+          <button id="auth-logout" type="button" class="ghost">Sair</button>
+        </div>
       </div>
     </section>
 
@@ -209,7 +258,7 @@
 
   <script src="vendor/hls.min.js"></script>
   <script src="config.js"></script>
-  <script src="library.js?v=29"></script>
-  <script src="app.js?v=29"></script>
+  <script src="library.js?v=30"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>

@@ -31,6 +31,29 @@ const els = {
   listFavorites: $('#list-favorites'),
   listResumeCount: $('#list-resume-count'),
   listFavCount: $('#list-fav-count'),
+  authBtn: $('#auth-btn'),
+  authView: $('#auth-view'),
+  authBack: $('#auth-back'),
+  authGuest: $('#auth-guest'),
+  authProfile: $('#auth-profile'),
+  authTabLogin: $('#auth-tab-login'),
+  authTabRegister: $('#auth-tab-register'),
+  authForm: $('#auth-form'),
+  authName: $('#auth-name'),
+  authPassword: $('#auth-password'),
+  authConfirmField: $('#auth-confirm-field'),
+  authPassword2: $('#auth-password2'),
+  authStatus: $('#auth-status'),
+  authSubmit: $('#auth-submit'),
+  authForgot: $('#auth-forgot'),
+  authHint: $('#auth-hint'),
+  profileAvatar: $('#profile-avatar'),
+  profileName: $('#profile-name'),
+  profileSince: $('#profile-since'),
+  profileStats: $('#profile-stats'),
+  authProfileStatus: $('#auth-profile-status'),
+  authListBtn: $('#auth-list-btn'),
+  authLogout: $('#auth-logout'),
   mangaBtn: $('#manga-btn'),
   mangaView: $('#manga-view'),
   mangaBack: $('#manga-back'),
@@ -129,6 +152,7 @@ const state = {
   audioPref: readAudioPref(),
   comments: [],
   commentsAnimeId: null,
+  auth: { token: '', profile: null, mode: 'login', busy: false },
   manga: { q: '', genre: '', type: '', status: '', sort: 'recent', page: 1, pages: 0, total: 0, loaded: false },
   mangaGenres: [],
   mangaWork: null,
@@ -166,9 +190,11 @@ function showView(name) {
   els.browseView.classList.toggle('hidden', name !== 'browse');
   els.listView.classList.toggle('hidden', name !== 'list');
   els.animeView.classList.toggle('hidden', name !== 'anime');
+  els.authView.classList.toggle('hidden', name !== 'auth');
   els.mangaView.classList.toggle('hidden', name !== 'manga');
   els.mangaWorkView.classList.toggle('hidden', name !== 'manga-work');
   els.mangaBtn.classList.toggle('active', name === 'manga' || name === 'manga-work');
+  els.authBtn.classList.toggle('active', name === 'auth');
   els.listBtn.classList.toggle('active', name === 'list');
   syncGenreChips();
   if (name === 'home') {
@@ -1754,6 +1780,191 @@ async function openReader(chapterId) {
   }
 }
 
+/* ---------- perfil (nome + senha) ---------- */
+
+const AUTH_STORAGE_KEY = 'anime-desk-account';
+const DISCORD_URL = String(window.ANIME_DESK_DISCORD || '').trim();
+
+function readSavedAccount() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+    if (raw && typeof raw.token === 'string' && raw.token) {
+      const profile = raw.profile && typeof raw.profile.name === 'string' ? raw.profile : null;
+      return { token: raw.token, profile };
+    }
+  } catch {
+    /* storage indisponível */
+  }
+  return { token: '', profile: null };
+}
+
+function saveAccount() {
+  try {
+    if (state.auth.token) {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token: state.auth.token, profile: state.auth.profile }));
+    } else {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    }
+  } catch {
+    /* storage indisponível */
+  }
+}
+
+function authHeader() {
+  return state.auth.token ? { Authorization: `Bearer ${state.auth.token}` } : {};
+}
+
+function syncAuthButton() {
+  const name = state.auth.token ? (state.auth.profile?.name || '') : '';
+  els.authBtn.textContent = name || 'Entrar';
+  els.authBtn.title = name ? `Perfil de ${name}` : 'Entrar ou criar perfil';
+}
+
+function setAuthMode(mode) {
+  state.auth.mode = mode === 'register' ? 'register' : 'login';
+  const register = state.auth.mode === 'register';
+  els.authTabLogin.classList.toggle('active', !register);
+  els.authTabRegister.classList.toggle('active', register);
+  els.authConfirmField.classList.toggle('hidden', !register);
+  els.authSubmit.textContent = register ? 'Criar perfil' : 'Entrar';
+  els.authPassword.setAttribute('autocomplete', register ? 'new-password' : 'current-password');
+  els.authStatus.textContent = '';
+}
+
+function renderAuth() {
+  const profile = state.auth.profile;
+  const logged = Boolean(state.auth.token && profile);
+
+  els.authGuest.classList.toggle('hidden', logged);
+  els.authProfile.classList.toggle('hidden', !logged);
+
+  if (!logged) {
+    setAuthMode(state.auth.mode);
+    return;
+  }
+
+  const name = profile.name || '—';
+  els.profileName.textContent = name;
+  els.profileAvatar.textContent = (String(name).trim().charAt(0) || '?').toUpperCase();
+  els.profileSince.textContent = profile.createdAt
+    ? `Perfil criado em ${formatShortDate(profile.createdAt)}`
+    : '';
+
+  const stats = [
+    ['Favoritos (anime)', lib ? lib.getFavorites().length : 0],
+    ['Favoritos (mangá)', lib ? lib.getMangaFavorites().length : 0],
+    ['Animes em andamento', lib ? lib.getAllProgress().length : 0],
+    ['Mangás em leitura', lib ? lib.getAllMangaProgress().length : 0],
+  ];
+  els.profileStats.innerHTML = stats.map(([label, value]) => `
+    <div class="stat">
+      <strong>${escapeHtml(value)}</strong>
+      <span>${escapeHtml(label)}</span>
+    </div>`).join('');
+  els.authProfileStatus.textContent = '';
+}
+
+async function refreshAccount() {
+  const token = state.auth.token;
+  if (!token) return;
+  try {
+    const res = await fetch(apiUrl('/api/auth/me'), { headers: { Authorization: `Bearer ${token}` } });
+    if (state.auth.token !== token) return; // saiu ou trocou de conta enquanto a resposta vinha
+    if (res.status === 401) {
+      state.auth.token = '';
+      state.auth.profile = null;
+      saveAccount();
+      syncAuthButton();
+      if (!els.authView.classList.contains('hidden')) renderAuth();
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    if (state.auth.token !== token) return;
+    if (data.profile && data.profile.name) {
+      state.auth.profile = data.profile;
+      saveAccount();
+      syncAuthButton();
+      if (!els.authView.classList.contains('hidden')) renderAuth();
+    }
+  } catch {
+    /* sem rede: mantém o perfil salvo */
+  }
+}
+
+function openAuth() {
+  showView('auth');
+  renderAuth();
+  if (state.auth.token) refreshAccount();
+}
+
+async function submitAuth() {
+  if (state.auth.busy) return;
+  const mode = state.auth.mode;
+  const register = mode === 'register';
+  const name = els.authName.value.trim();
+  const password = els.authPassword.value;
+  const confirm = els.authPassword2.value;
+
+  const fail = (message, focus) => {
+    els.authStatus.textContent = message;
+    focus?.focus();
+  };
+
+  if (!name) return fail('Informe seu nome.', els.authName);
+  if (!password) return fail('Informe sua senha.', els.authPassword);
+  if (register) {
+    if (password.length < 6) return fail('A senha precisa ter pelo menos 6 caracteres.', els.authPassword);
+    if (password !== confirm) return fail('As senhas não conferem.', els.authPassword2);
+  }
+
+  state.auth.busy = true;
+  els.authSubmit.disabled = true;
+  els.authStatus.textContent = register ? 'Criando perfil…' : 'Entrando…';
+
+  try {
+    const res = await fetch(apiUrl(`/api/auth/${register ? 'register' : 'login'}`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'falha ao entrar');
+
+    state.auth.token = data.token || '';
+    state.auth.profile = data.profile || null;
+    els.authPassword.value = '';
+    els.authPassword2.value = '';
+    saveAccount();
+    syncAuthButton();
+    renderAuth();
+    els.authProfileStatus.textContent = register
+      ? `Perfil criado. Bem-vindo, ${state.auth.profile?.name || name}!`
+      : `Bem-vindo de volta, ${state.auth.profile?.name || name}!`;
+  } catch (err) {
+    els.authStatus.textContent = err.message;
+  } finally {
+    state.auth.busy = false;
+    els.authSubmit.disabled = false;
+  }
+}
+
+async function logoutAccount() {
+  const token = state.auth.token;
+  state.auth.token = '';
+  state.auth.profile = null;
+  saveAccount();
+  syncAuthButton();
+  renderAuth();
+  els.authName.value = '';
+  if (!token) return;
+  try {
+    await fetch(apiUrl('/api/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    /* sessão já caiu no servidor */
+  }
+}
+
 /* ---------- eventos ---------- */
 
 els.searchForm.addEventListener('submit', (event) => {
@@ -1791,6 +2002,28 @@ els.animeBack.addEventListener('click', () => {
   else if (state.returnTo === 'list') showView('list');
   else goHome();
 });
+
+els.authBtn.addEventListener('click', openAuth);
+els.authBack.addEventListener('click', goHome);
+els.authForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitAuth();
+});
+els.authTabLogin.addEventListener('click', () => setAuthMode('login'));
+els.authTabRegister.addEventListener('click', () => setAuthMode('register'));
+els.authListBtn.addEventListener('click', openList);
+els.authLogout.addEventListener('click', logoutAccount);
+
+if (DISCORD_URL) {
+  els.authForgot.href = DISCORD_URL;
+  els.authForgot.title = 'Recuperar senha no Discord do site';
+} else {
+  els.authForgot.addEventListener('click', (event) => {
+    event.preventDefault();
+    els.authStatus.textContent = 'Recuperação pelo Discord: o link do Discord do site ainda não foi configurado.';
+  });
+  els.authHint.textContent = 'Perdeu a senha? Fale com a gente no Discord do site para recuperar o perfil.';
+}
 
 els.mangaBtn.addEventListener('click', () => openManga({}));
 els.mangaBack.addEventListener('click', goHome);
@@ -1934,5 +2167,11 @@ window.addEventListener('pagehide', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persistProgress({ force: true });
 });
+
+const savedAccount = readSavedAccount();
+state.auth.token = savedAccount.token;
+state.auth.profile = savedAccount.profile;
+syncAuthButton();
+if (state.auth.token) refreshAccount();
 
 loadHome();
