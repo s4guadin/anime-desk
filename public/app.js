@@ -674,6 +674,12 @@ function seasonsOf(detail) {
 }
 
 function wireAnimeActions(detail) {
+  els.animeHead.querySelectorAll('.chip-link').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      openBrowse({ genre: chip.dataset.genre || '' });
+    });
+  });
+
   const favBtn = $('#fav-btn');
   favBtn?.addEventListener('click', () => {
     if (!lib) return;
@@ -737,7 +743,7 @@ function renderAnime() {
       ${alt.length ? `<p class="muted">${escapeHtml(alt.join(' · '))}</p>` : ''}
       <p class="muted">${escapeHtml(meta || '—')}</p>
       <div class="chips">
-        ${(detail.genres || []).map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
+        ${(detail.genres || []).map((genre) => `<button type="button" class="chip chip-link" data-genre="${escapeHtml(genre)}" title="Ver animes de ${escapeHtml(genre)}">${escapeHtml(genre)}</button>`).join('')}
       </div>
       <p class="anime-desc">${escapeHtml(detail.synopsis || '')}</p>
       <div class="anime-actions">

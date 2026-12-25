@@ -151,7 +151,8 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
 
 - Cabeçalho com capa, título, títulos alternativos, nota (0–10), ano, status,
   áudio, classificação etária, total de episódios, gêneros, sinopse e as ações
-  **Favoritar** e **Continuar EP N**.
+  **Favoritar** e **Continuar EP N**. Cada gênero é um botão (`.chip-link`):
+  clicar abre o catálogo já filtrado por ele.
 - **Escolha seu episódio**: uma aba por temporada (`T1`, `T2`…), episódios em
   ordem crescente de número, com **still próprio de cada episódio**, número
   (`Ep. 1`) e título. A capa do anime só entra quando o episódio não tem still.
