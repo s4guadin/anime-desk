@@ -25,15 +25,86 @@ html, body { min-height: 100%; }
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1100px 620px at 88% -8%, rgba(139, 92, 246, 0.16), transparent 62%),
-    radial-gradient(900px 520px at 4% 0%, rgba(34, 211, 238, 0.09), transparent 58%),
-    var(--bg);
-  background-attachment: fixed;
+  background-color: var(--bg);
   color: var(--text);
   font: 15px/1.55 var(--font);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* ---------- background personalizado (cena noturna + aurora) ---------- */
+
+#site-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(180deg, rgba(5, 6, 10, 0.18) 0%, rgba(5, 6, 10, 0.02) 30%, rgba(5, 6, 10, 0.38) 72%, rgba(5, 6, 10, 0.9) 100%),
+    url("bg.svg"),
+    radial-gradient(1200px 700px at 88% -10%, rgba(139, 92, 246, 0.2), transparent 62%),
+    radial-gradient(900px 560px at 4% 0%, rgba(34, 211, 238, 0.1), transparent 58%);
+  background-size: cover, cover, auto, auto;
+  background-position: center, center 42%, center, center;
+  background-repeat: no-repeat;
+}
+
+/* vinheta + screentone discreto */
+#site-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.5px),
+    radial-gradient(125% 95% at 50% 42%, transparent 50%, rgba(3, 4, 8, 0.6) 100%);
+  background-size: 26px 26px, 100% 100%;
+  opacity: 0.85;
+}
+
+.bg-aurora {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.3;
+  will-change: transform;
+  animation: aurora-drift 26s ease-in-out infinite alternate;
+}
+
+.bg-aurora.a1 {
+  width: 64vw;
+  height: 46vw;
+  left: -16vw;
+  top: -22vw;
+  background: radial-gradient(circle at 42% 40%, rgba(139, 92, 246, 0.9), rgba(99, 102, 241, 0.36) 46%, transparent 72%);
+}
+
+.bg-aurora.a2 {
+  width: 56vw;
+  height: 42vw;
+  right: -14vw;
+  top: 14vh;
+  background: radial-gradient(circle at 55% 45%, rgba(34, 211, 238, 0.62), rgba(45, 226, 181, 0.22) 46%, transparent 74%);
+  animation-duration: 34s;
+  animation-delay: -9s;
+}
+
+.bg-aurora.a3 {
+  width: 44vw;
+  height: 30vw;
+  left: -10vw;
+  bottom: -16vw;
+  opacity: 0.2;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 106, 138, 0.7), rgba(255, 106, 138, 0.2) 48%, transparent 74%);
+  animation-duration: 40s;
+  animation-delay: -16s;
+}
+
+@keyframes aurora-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(4vw, 3vh, 0) scale(1.08); }
+  100% { transform: translate3d(-2vw, 5vh, 0) scale(0.96); }
 }
 
 body.locked { overflow: hidden; }
