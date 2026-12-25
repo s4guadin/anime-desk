@@ -186,3 +186,50 @@ test('sem localStorage as funções degradam sem lançar', () => {
   assert.equal(lib.getAllProgress().length, 0);
   assert.equal(lib.resumeTime({ currentTime: 30, duration: 100 }), 30);
 });
+
+/* ---------- mangás ---------- */
+
+test('favoritos de mangá alternam, listam e removem', () => {
+  const lib = loadLibrary(memoryStorage());
+  assert.equal(lib.MANGA_FAVORITES_KEY, 'anime-desk-manga-favorites');
+  assert.equal(lib.isMangaFavorite('m1'), false);
+
+  assert.equal(lib.toggleMangaFavorite({ id: 'm1', slug: 'ok', title: 'Mangá 1', cover: 'c.webp', year: 2020, status: 'RELEASING', type: 'MANHWA' }), true);
+  assert.equal(lib.isMangaFavorite('m1'), true);
+  const favs = lib.getMangaFavorites();
+  assert.equal(favs.length, 1);
+  assert.equal(favs[0].slug, 'ok');
+  assert.equal(favs[0].type, 'MANHWA');
+  assert.equal(favs[0].year, 2020);
+
+  assert.equal(lib.toggleMangaFavorite({ id: 'm1', title: 'Mangá 1' }), false);
+  assert.equal(lib.getMangaFavorites().length, 0);
+
+  assert.equal(lib.toggleMangaFavorite({ id: 'm2' }), true);
+  assert.equal(lib.removeMangaFavorite('m2').length, 0);
+  assert.equal(lib.toggleMangaFavorite(null), false);
+});
+
+test('progresso de mangá: um registro por obra, exige workId e chapterId', () => {
+  const lib = loadLibrary(memoryStorage());
+  assert.equal(lib.MANGA_PROGRESS_KEY, 'anime-desk-manga-progress');
+  assert.equal(lib.saveMangaProgress({ workId: 'w1' }), null);
+  assert.equal(lib.saveMangaProgress({ chapterId: 'c1' }), null);
+
+  lib.saveMangaProgress({ workId: 'w1', slug: 'ok', title: 'Mangá', cover: 'c.webp', chapterId: 'c1', number: 1 });
+  lib.saveMangaProgress({ workId: 'w1', slug: 'ok', title: 'Mangá', cover: 'c.webp', chapterId: 'c2', number: 2, chapterLabel: 'Extra' });
+  assert.equal(lib.getAllMangaProgress().length, 1, 'um registro por obra');
+
+  const rec = lib.getMangaProgress('w1');
+  assert.equal(rec.chapterId, 'c2');
+  assert.equal(rec.number, 2);
+  assert.equal(rec.chapterLabel, 'Extra');
+
+  lib.saveMangaProgress({ workId: 'w2', chapterId: 'c9', number: 3 });
+  assert.equal(lib.getAllMangaProgress().length, 2);
+  assert.equal(lib.getAllMangaProgress()[0].workId, 'w2', 'mais recente primeiro');
+
+  lib.clearMangaProgress('w1');
+  assert.equal(lib.getMangaProgress('w1'), null);
+  assert.equal(lib.getAllMangaProgress().length, 1);
+});

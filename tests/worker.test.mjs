@@ -90,6 +90,64 @@ beforeEach(() => {
         },
       });
     }
+
+    // ----- Nexus (mangás) -----
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/genres')) {
+      return jsonResponse([{ id: 'g1', name: 'Ação' }, { id: 'g2', name: 'Romance' }]);
+    }
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/themes')) return jsonResponse([]);
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/formats')) return jsonResponse([]);
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/works?')) {
+      if (url.includes('slug=eq.ok')) {
+        return jsonResponse([{
+          id: 'w1', slug: 'ok', title: 'Mangá Teste', alternative_title: 'Test', description: 'Sinopse',
+          cover_url: 'works/w1/cover.webp', status: 'RELEASING', type: 'MANHWA', release_year: '2020',
+          content_rating: 'SAFE', demographic: 'NONE', avg_rating: 4.2, rating_count: 5,
+          scan: { id: 's1', name: 'Scan' }, work_genres: [{ genre_id: 'g1' }], work_themes: [], work_formats: [],
+        }]);
+      }
+      if (url.includes('slug=eq.missing')) return jsonResponse([]);
+      const rows = [{
+        id: 'w1', slug: 'ok', title: 'Mangá Teste', alternative_title: 'Test',
+        cover_url: 'works/w1/cover.webp', status: 'RELEASING', type: 'MANHWA',
+        release_year: '2020', content_rating: 'SAFE', demographic: 'NONE',
+        avg_rating: 4.2, rating_count: 5, created_at: '2026-01-01T00:00:00Z',
+      }];
+      return new Response(JSON.stringify(rows), {
+        status: 206,
+        headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/61' },
+      });
+    }
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/chapters?')) {
+      return jsonResponse([
+        { id: 'c1', work_id: 'w1', number: 1, chapter_label: null, title: null, published_at: '2026-01-01', is_novel: false },
+        { id: 'c2', work_id: 'w1', number: 2, chapter_label: null, title: 'Dois', published_at: '2026-01-02', is_novel: false },
+      ]);
+    }
+    if (url.startsWith('https://supabase.nexusmangas.com/rest/v1/rpc/get_chapter_counts_by_work')) {
+      return jsonResponse([{ work_id: 'w1', chapter_count: 12 }]);
+    }
+    if (url === 'https://supabase.nexusmangas.com/functions/v1/read-chapter') {
+      const payload = JSON.parse(String(init.body || '{}'));
+      if (payload.chapterId === '11111111-1111-4111-8111-111111111111') {
+        return jsonResponse({
+          success: true,
+          access: { allowed: true, reason: 'ALLOWED' },
+          chapter: {
+            id: '11111111-1111-4111-8111-111111111111', work_id: 'w1', number: 1, chapter_label: null, title: null,
+            pages: ['https://assets.nexusmangas.com/works/w1/chapters/1/p_0_h.webp'],
+            page_count: 1, content: null, is_novel: false, author_note: null, views: 3,
+          },
+          work: { id: 'w1', slug: 'ok', title: 'Mangá Teste', cover_url: 'works/w1/cover.webp' },
+          allChapters: [
+            { id: '11111111-1111-4111-8111-111111111111', work_id: 'w1', number: 1, chapter_label: null, title: null },
+            { id: '22222222-2222-4222-8222-222222222222', work_id: 'w1', number: 2, chapter_label: null, title: 'Dois' },
+          ],
+        });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    }
+
     return jsonResponse({}, 404);
   };
 });
@@ -221,4 +279,49 @@ test('proxy HLS: ?u= fora do host/diretório é 403, inválido é 400', async ()
 
   const badAudio = await worker.fetch(req('/api/animefire/hls/ep1/dublado%2F..'));
   assert.equal(badAudio.status, 400);
+});
+
+/* ---------- mangás (Nexus) ---------- */
+
+test('GET /api/manga lista mangás normalizados com total e genêros', async () => {
+  const res = await worker.fetch(req('/api/manga?genre=Ação&page=1'));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.total, 61);
+  assert.equal(body.pages, 3);
+  assert.deepEqual(body.genres, ['Ação', 'Romance']);
+  assert.equal(body.results[0].title, 'Mangá Teste');
+  assert.equal(body.results[0].cover, 'https://assets.nexusmangas.com/works/w1/cover.webp');
+  assert.equal(body.results[0].chaptersCount, 12);
+});
+
+test('GET /api/manga/work valida slug, 404 e 200 com capítulos', async () => {
+  const invalid = await worker.fetch(req('/api/manga/work/id!invalido'));
+  assert.equal(invalid.status, 400);
+
+  const missing = await worker.fetch(req('/api/manga/work/missing'));
+  assert.equal(missing.status, 404);
+
+  const ok = await worker.fetch(req('/api/manga/work/ok'));
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.title, 'Mangá Teste');
+  assert.deepEqual(body.genres, ['Ação']);
+  assert.deepEqual(body.chapters.map((c) => c.id), ['c1', 'c2']);
+});
+
+test('GET /api/manga/chapter devolve páginas, vizinhos e valida id', async () => {
+  const invalid = await worker.fetch(req('/api/manga/chapter/nao-e-uuid'));
+  assert.equal(invalid.status, 400);
+
+  const missing = await worker.fetch(req('/api/manga/chapter/22222222-2222-4222-8222-222222222222'));
+  assert.equal(missing.status, 404);
+
+  const ok = await worker.fetch(req('/api/manga/chapter/11111111-1111-4111-8111-111111111111'));
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.chapter.pages[0], 'https://assets.nexusmangas.com/works/w1/chapters/1/p_0_h.webp');
+  assert.equal(body.work.title, 'Mangá Teste');
+  assert.equal(body.next.id, '22222222-2222-4222-8222-222222222222');
+  assert.equal(body.prev, null);
 });

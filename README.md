@@ -4,7 +4,9 @@ Catálogo e player de anime no estilo de site de streaming, com um provedor só:
 o **AnimeFire** (`animefire.one`). Home com destaques e fileiras, busca com
 filtros, página do anime com temporadas e episódios organizados, player HLS no
 navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
-comentários por anime.
+comentários por anime. Tem também a aba **Mangás**, alimentada pelo catálogo
+público do **Nexus** (`nexusmangas.com`): busca, filtros, ficha da obra e
+leitor de capítulos (páginas webp em leitura vertical, ou texto em novels).
 
 ## Stack
 
@@ -21,6 +23,9 @@ comentários por anime.
 - `shared/comments.js`: validação das regras de comentário, usada pelos dois
   backends; no Worker os comentários ficam num KV (`COMMENTS`), no Node em
   `data/comments.json`
+- `shared/nexus-core.js`: provedor de mangás (PostgREST do Supabase do Nexus +
+  edge function `read-chapter`), compartilhado entre o Node (`src/nexus.js`) e o
+  Worker (`worker/worker.js`)
 - `tests/` com `node --test` (sem dependências): núcleo, Worker, comentários e
   `public/library.js`
 
@@ -40,6 +45,9 @@ Variáveis de ambiente:
 | `PORT`          | `3000`                      | Porta HTTP                              |
 | `ANIMEFIRE_API` | `https://api.animefire.one` | Base da API do provedor                 |
 | `ANIMEFIRE_SITE`| `https://animefire.one`     | Origem enviada ao CDN nos cabeçalhos    |
+| `NEXUS_SUPABASE`| `https://supabase.nexusmangas.com` | Base do Supabase do Nexus (mangás) |
+| `NEXUS_ASSETS`  | `https://assets.nexusmangas.com`   | CDN de capas e páginas de mangá |
+| `NEXUS_ANON_KEY`| chave anônima pública do Nexus     | Enviada no `apikey`/`Authorization` |
 
 ## Background
 
@@ -117,6 +125,43 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
     ficam na aba Minha lista).
 - Storage corrompido, cheio ou indisponível (modo privado) é tratado como
   lista vazia; nenhuma função lança.
+
+## Mangás
+
+Aba **Mangás** (botão no topo, entre a busca e **♥ Minha lista**). Os dados vêm
+do catálogo público do Nexus via Supabase (`/rest/v1/works`, `/chapters`,
+`/genres`, `/themes`, `/formats`, RPC `get_chapter_counts_by_work`) e do leitor
+da edge function `read-chapter` — sempre do lado do servidor (Node/Worker), com
+cache em memória de 5 minutos. Capas e páginas ficam em
+`https://assets.nexusmangas.com`.
+
+- **Catálogo**: busca por título, título alternativo, autor ou artista (`q`) +
+  seletores de **gênero** (30), **tipo** (`Mangá`, `Manhwa`, `Manhua`,
+  `Webtoon`, `Novel`), **status** (`em lançamento`, `completo`, `em hiato`,
+  `cancelado`) e **ordenação** (`Mais recentes`, `Melhor avaliados`,
+  `Título A-Z`); 30 por página, com contador e paginação Anterior/Próxima.
+  A busca com gênero usa `work_genres!inner` e o total vem do `Content-Range`
+  (`Prefer: count=exact`). Cartões mostram capa, título, ano, status, tipo e
+  quantidade de capítulos (RPC `get_chapter_counts_by_work`).
+- **Continuar lendo**: fileira no topo da aba com as obras abertas no leitor
+  (um registro por obra), capa, `Cap. N` e **✕** para remover; clicar reabre o
+  último capítulo. Favoritos de mangá usam o coração no cartão e o botão
+  **♡ Favoritar** na ficha (chaves `anime-desk-manga-favorites` e
+  `anime-desk-manga-progress` no mesmo `library.js`).
+- **Ficha da obra** (`#manga-work-view`): capa, título, título alternativo,
+  meta (tipo, ano, status, demografia, nº de capítulos, nota), gêneros
+  clicáveis (filtram o catálogo), roteiro/arte, sinopse, **♡ Favoritar** e
+  **Ler cap. N** / **Continuar cap. N**, seguida da lista de capítulos em ordem
+  (`Cap. N · rótulo` + título ou data), com o último capítulo lido marcado.
+- **Leitor** (`#reader`, camada em tela cheia): barra com **← Sair**, obra,
+  capítulo, **‹ Cap. ant.**, seletor com todos os capítulos, **Cap. próx. ›**;
+  corpo com rolagem vertical — uma `<img>` por página webp (largura máxima
+  860 px, `loading="lazy"` da 4ª em diante, `referrerpolicy="no-referrer"`), ou
+  parágrafos quando `is_novel`; rodapé com capítulo anterior, **↑ Topo** e
+  próximo capítulo. `Esc` fecha. Ao abrir um capítulo, o progresso é salvo e a
+  ficha passa a mostrar **Continuar cap. N**.
+- O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
+  (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
 
 ## Comentários
 
@@ -198,6 +243,9 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |
 | `GET /api/comments/:animeId` | comentários do anime (mais recente primeiro) |
 | `POST /api/comments/:animeId` | envia comentário: JSON `{ name, text }` |
+| `GET /api/manga?q=&genre=&type=&status=&sort=&page=1` | catálogo de mangás (Nexus), 30 por página |
+| `GET /api/manga/work/:slug` | ficha do mangá (slug ou UUID) + capítulos |
+| `GET /api/manga/chapter/:chapterId` | páginas do capítulo, vizinhos e lista da obra |
 
 ## Estrutura
 
@@ -207,21 +255,23 @@ anime-desk/
 ├─ server.js               # rotas HTTP Express e proxy (Node)
 ├─ shared/
 │  ├─ animefire-core.js    # provedor + normalização + regras do proxy HLS
+│  ├─ nexus-core.js        # provedor de mangás (PostgREST + read-chapter)
 │  ├─ comments.js          # validação/limpeza de comentários + hash de IP
 │  ├─ decades.js           # seleção pura das fileiras por década
 │  └─ decades-data.js      # snapshot do catálogo por década (gerado)
 ├─ src/
 │  ├─ animefire.js         # invólucro Node do núcleo (node:stream)
+│  ├─ nexus.js             # instância Node do provedor de mangás
 │  └─ comments.js          # store local de comentários (data/comments.json)
 ├─ worker/
 │  ├─ worker.js            # invólucro Worker: CORS, rotas, Response em stream, comentários no KV
 │  └─ wrangler.toml        # binding COMMENTS (KV)
 ├─ public/
-│  ├─ index.html           # home, catálogo, Minha lista, página do anime (com comentários) e player
+│  ├─ index.html           # home, catálogo, Minha lista, mangás, leitor, página do anime (com comentários) e player
 │  ├─ bg.svg               # background personalizado (cena noturna original)
 │  ├─ config.js            # base da API (vazio no local; gerado no build)
-│  ├─ library.js           # favoritos e "continuar assistindo" (localStorage)
-│  ├─ app.js               # hero em slides, fileiras, busca, temporadas, episódios, player, listas, comentários
+│  ├─ library.js           # favoritos, "continuar assistindo" e mangás (localStorage)
+│  ├─ app.js               # hero em slides, fileiras, busca, temporadas, episódios, player, listas, mangás, leitor, comentários
 │  └─ style.css
 ├─ scripts/
 │  ├─ build-pages.mjs      # gera dist-pages/ (copia public/ e injeta config.js)
@@ -231,7 +281,8 @@ anime-desk/
 │  ├─ worker.test.mjs      # rotas, CORS e proxy HLS do Worker
 │  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
 │  ├─ decades.test.mjs     # seleção por década + coerência do dataset
-│  └─ library.test.mjs     # favoritos/progresso em localStorage (vm)
+│  ├─ nexus.test.mjs       # provedor de mangás (list/work/chapter, fetch stub)
+│  └─ library.test.mjs     # favoritos/progresso de anime e mangá em localStorage (vm)
 └─ deploy/
    └─ cloudflare-tunnel.ps1
 ```
@@ -242,7 +293,7 @@ anime-desk/
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (51 testes, sem dependências)
+npm test         # node --test tests/  (68 testes, sem dependências)
 npm run decades  # regenera shared/decades-data.js (varre ~117 páginas)
 ```
 
@@ -327,7 +378,16 @@ O script sobe o servidor se precisar e abre um quick tunnel
 - A API do AnimeFire é pública; o app só lê (nenhum POST/PUT).
 - Favoritos e progresso são por navegador/perfil: não sincronizam entre
   dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
+  `anime-desk-manga-favorites`, `anime-desk-manga-progress`,
   `anime-desk-audio`, `anime-desk-comment-name`.
+- Os mangás vêm do catálogo público do Nexus (PostgREST + edge `read-chapter`
+  do Supabase deles) com a chave anônima que o próprio site publica no bundle;
+  o app só lê. Capas/páginas são carregadas direto de
+  `assets.nexusmangas.com` no navegador (sem proxy). A edge devolve URLs
+  assinadas pelo host deles; se o Nexus mudar o caminho das páginas ou o nome
+  da edge, `shared/nexus-core.js` é o único arquivo a ajustar. Busca/filtro e
+  contagem de capítulos são resolvidos no servidor (o Nexus faz tudo no
+  cliente dele).
 - Comentários são públicos por anime e compartilhados entre visitantes (KV no
   Worker); não há login nem edição/exclusão de comentário.
 - No servidor Node os comentários ficam em `data/comments.json` (ignorado pelo

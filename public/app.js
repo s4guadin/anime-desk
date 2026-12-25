@@ -31,6 +31,39 @@ const els = {
   listFavorites: $('#list-favorites'),
   listResumeCount: $('#list-resume-count'),
   listFavCount: $('#list-fav-count'),
+  mangaBtn: $('#manga-btn'),
+  mangaView: $('#manga-view'),
+  mangaBack: $('#manga-back'),
+  mangaContinue: $('#manga-continue'),
+  mangaContinueRow: $('#manga-continue-row'),
+  mangaContinueCount: $('#manga-continue-count'),
+  mangaForm: $('#manga-form'),
+  mangaQ: $('#manga-q'),
+  mangaGenre: $('#manga-genre'),
+  mangaType: $('#manga-type'),
+  mangaStatus: $('#manga-status'),
+  mangaSort: $('#manga-sort'),
+  mangaStatusText: $('#manga-status-text'),
+  mangaGrid: $('#manga-grid'),
+  mangaPager: $('#manga-pager'),
+  mangaWorkView: $('#manga-work-view'),
+  mangaWorkBack: $('#manga-work-back'),
+  mangaWorkHead: $('#manga-work-head'),
+  mangaChapters: $('#manga-chapters'),
+  mangaChaptersMeta: $('#manga-chapters-meta'),
+  mangaWorkStatus: $('#manga-work-status'),
+  reader: $('#reader'),
+  readerClose: $('#reader-close'),
+  readerWork: $('#reader-work'),
+  readerChapter: $('#reader-chapter'),
+  readerPrev: $('#reader-prev'),
+  readerNext: $('#reader-next'),
+  readerSelect: $('#reader-select'),
+  readerBody: $('#reader-body'),
+  readerTop: $('#reader-top'),
+  readerPrevEnd: $('#reader-prev-end'),
+  readerNextEnd: $('#reader-next-end'),
+  readerStatus: $('#reader-status'),
   animeView: $('#anime-view'),
   animeBack: $('#anime-back'),
   animeHead: $('#anime-head'),
@@ -96,6 +129,12 @@ const state = {
   audioPref: readAudioPref(),
   comments: [],
   commentsAnimeId: null,
+  manga: { q: '', genre: '', type: '', status: '', sort: 'recent', page: 1, pages: 0, total: 0, loaded: false },
+  mangaGenres: [],
+  mangaWork: null,
+  mangaReturn: 'manga',
+  pendingChapter: null,
+  chapter: null,
 };
 
 /* ---------- utilidades ---------- */
@@ -127,6 +166,10 @@ function showView(name) {
   els.browseView.classList.toggle('hidden', name !== 'browse');
   els.listView.classList.toggle('hidden', name !== 'list');
   els.animeView.classList.toggle('hidden', name !== 'anime');
+  els.mangaView.classList.toggle('hidden', name !== 'manga');
+  els.mangaWorkView.classList.toggle('hidden', name !== 'manga-work');
+  els.mangaBtn.classList.toggle('active', name === 'manga' || name === 'manga-work');
+  els.listBtn.classList.toggle('active', name === 'list');
   syncGenreChips();
   if (name === 'home') {
     renderLibraryRows();
@@ -1232,6 +1275,485 @@ async function submitComment() {
   }
 }
 
+/* ---------- mangás (Nexus) ---------- */
+
+const MANGA_STATUS_LABEL = {
+  RELEASING: 'em lançamento',
+  COMPLETED: 'completo',
+  HIATUS: 'em hiato',
+  CANCELLED: 'cancelado',
+};
+
+const MANGA_TYPE_LABEL = {
+  MANGA: 'Mangá',
+  MANHWA: 'Manhwa',
+  MANHUA: 'Manhua',
+  WEBTOON: 'Webtoon',
+  NOVEL: 'Novel',
+};
+
+function mangaStatusLabel(status) {
+  return MANGA_STATUS_LABEL[status] || status || '';
+}
+
+function mangaTypeLabel(type) {
+  return MANGA_TYPE_LABEL[type] || type || '';
+}
+
+function fillMangaGenres(genres) {
+  if (Array.isArray(genres)) state.mangaGenres = genres;
+  const current = els.mangaGenre.value;
+  els.mangaGenre.innerHTML = '<option value="">Todos os gêneros</option>' + state.mangaGenres
+    .map((genre) => `<option value="${escapeHtml(genre)}">${escapeHtml(genre)}</option>`)
+    .join('');
+  if ([...els.mangaGenre.options].some((option) => option.value === current)) {
+    els.mangaGenre.value = current;
+  }
+}
+
+function mangaFavoriteButton(item) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const sync = (on) => {
+    button.className = `fav-btn${on ? ' active' : ''}`;
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', on ? 'Remover dos favoritos' : 'Adicionar aos favoritos');
+    button.textContent = on ? '♥' : '♡';
+  };
+  sync(lib.isMangaFavorite(item.id));
+
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const on = lib.toggleMangaFavorite({
+      id: item.id,
+      slug: item.slug,
+      title: item.title,
+      cover: item.cover,
+      year: item.year,
+      status: item.status,
+      type: item.type,
+    });
+    sync(on);
+  });
+  return button;
+}
+
+function mangaCard(item, from = 'manga') {
+  const slot = document.createElement('div');
+  slot.className = 'poster-slot';
+
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'poster';
+
+  const sub = [
+    item.year,
+    mangaStatusLabel(item.status),
+    mangaTypeLabel(item.type),
+    item.chaptersCount ? `${item.chaptersCount} cap.` : '',
+  ].filter(Boolean).join(' · ');
+
+  card.innerHTML = `
+    <div class="poster-img" style="background-image:url('${escapeHtml(item.cover || '')}')">
+      ${item.chaptersCount ? `<span class="poster-score">${escapeHtml(item.chaptersCount)} CAP</span>` : ''}
+      <span class="poster-play" aria-hidden="true">▶</span>
+    </div>
+    <span class="poster-title">${escapeHtml(item.title)}</span>
+    <span class="poster-sub">${escapeHtml(sub)}</span>`;
+
+  card.addEventListener('click', () => openMangaWork(item.slug || item.id, from));
+  slot.appendChild(card);
+
+  if (lib) slot.appendChild(mangaFavoriteButton(item));
+  return slot;
+}
+
+function renderMangaContinue() {
+  if (!els.mangaContinue || !els.mangaContinueRow) return;
+  const progress = lib ? lib.getAllMangaProgress() : [];
+  els.mangaContinue.classList.toggle('hidden', !progress.length);
+  els.mangaContinueRow.innerHTML = '';
+  if (!progress.length) return;
+
+  els.mangaContinueCount.textContent = `${progress.length} obra${progress.length === 1 ? '' : 's'}`;
+  for (const rec of progress) {
+    const slot = document.createElement('div');
+    slot.className = 'poster-slot';
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'poster continue-card';
+    const label = `Cap. ${rec.number}${rec.chapterLabel ? ` · ${rec.chapterLabel}` : ''}`;
+    card.innerHTML = `
+      <div class="poster-img" style="background-image:url('${escapeHtml(rec.cover || '')}')">
+        ${rec.number ? `<span class="poster-score">CAP ${escapeHtml(rec.number)}</span>` : ''}
+        <span class="poster-play" aria-hidden="true">▶</span>
+      </div>
+      <span class="poster-title">${escapeHtml(rec.title || 'Mangá')}</span>
+      <span class="poster-sub">${escapeHtml(label)}</span>`;
+    card.addEventListener('click', () => openMangaWork(rec.slug || rec.workId, 'manga', { chapterId: rec.chapterId }));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove-btn';
+    remove.title = 'Remover de continuar lendo';
+    remove.setAttribute('aria-label', 'Remover de continuar lendo');
+    remove.textContent = '✕';
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      lib.clearMangaProgress(rec.workId);
+      renderMangaContinue();
+    });
+
+    slot.append(card, remove);
+    els.mangaContinueRow.appendChild(slot);
+  }
+}
+
+function openManga({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1 } = {}) {
+  state.manga.q = q;
+  state.manga.genre = genre;
+  state.manga.type = type;
+  state.manga.status = status;
+  state.manga.sort = sort;
+  state.manga.page = page;
+  els.mangaQ.value = q;
+  fillMangaGenres();
+  els.mangaGenre.value = genre;
+  els.mangaType.value = type;
+  els.mangaStatus.value = status;
+  els.mangaSort.value = sort;
+  showView('manga');
+  renderMangaContinue();
+  loadManga();
+}
+
+async function loadManga() {
+  const m = state.manga;
+  els.mangaStatusText.textContent = 'Carregando mangás…';
+  els.mangaGrid.innerHTML = '';
+  els.mangaPager.innerHTML = '';
+
+  const params = new URLSearchParams({ page: String(m.page), sort: m.sort });
+  if (m.q) params.set('q', m.q);
+  if (m.genre) params.set('genre', m.genre);
+  if (m.type) params.set('type', m.type);
+  if (m.status) params.set('status', m.status);
+
+  try {
+    const res = await fetch(apiUrl(`/api/manga?${params}`));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao carregar mangás');
+
+    m.page = data.page || 1;
+    m.pages = data.pages || 1;
+    m.total = data.total || 0;
+    m.loaded = true;
+    fillMangaGenres(data.genres || []);
+    els.mangaGenre.value = m.genre;
+
+    els.mangaStatusText.textContent = data.total
+      ? `${data.total} mangá(s) · página ${m.page} de ${m.pages}`
+      : 'Nada encontrado.';
+
+    for (const item of data.results || []) els.mangaGrid.appendChild(mangaCard(item, 'manga'));
+    renderMangaPager();
+  } catch (err) {
+    els.mangaStatusText.textContent = `Erro: ${err.message}`;
+  }
+}
+
+function renderMangaPager() {
+  const m = state.manga;
+  if (!m.pages || m.pages <= 1) return;
+  els.mangaPager.innerHTML = '';
+
+  const prev = document.createElement('button');
+  prev.type = 'button';
+  prev.className = 'ghost';
+  prev.textContent = '← Anterior';
+  prev.disabled = m.page <= 1;
+  prev.addEventListener('click', () => {
+    m.page -= 1;
+    loadManga();
+  });
+
+  const label = document.createElement('span');
+  label.className = 'muted';
+  label.textContent = `${m.page} / ${m.pages}`;
+
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.className = 'ghost';
+  next.textContent = 'Próxima →';
+  next.disabled = m.page >= m.pages;
+  next.addEventListener('click', () => {
+    m.page += 1;
+    loadManga();
+  });
+
+  els.mangaPager.append(prev, label, next);
+}
+
+async function openMangaWork(ref, from = 'manga', opts = {}) {
+  state.mangaReturn = from;
+  state.mangaWork = null;
+  state.pendingChapter = opts.chapterId || null;
+
+  showView('manga-work');
+  els.mangaWorkHead.classList.add('hidden');
+  els.mangaWorkHead.innerHTML = '';
+  els.mangaChapters.innerHTML = '';
+  els.mangaChaptersMeta.textContent = '';
+  els.mangaWorkStatus.textContent = 'Carregando…';
+
+  try {
+    const res = await fetch(apiUrl(`/api/manga/work/${encodeURIComponent(ref)}`));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'falha ao carregar o mangá');
+    state.mangaWork = data;
+    renderMangaWork();
+  } catch (err) {
+    els.mangaWorkStatus.textContent = `Erro: ${err.message}`;
+  }
+}
+
+function renderMangaWork() {
+  const w = state.mangaWork;
+  if (!w) return;
+
+  const meta = [
+    mangaTypeLabel(w.type),
+    w.year,
+    mangaStatusLabel(w.status),
+    w.demographic ? w.demographic.charAt(0) + w.demographic.slice(1).toLowerCase() : '',
+    (w.chapters || []).length ? `${w.chapters.length} cap.` : '',
+    w.rating ? `${Number(w.rating).toFixed(1)} ★` : '',
+  ].filter(Boolean).join(' · ');
+
+  const favorite = Boolean(lib && lib.isMangaFavorite(w.id));
+  const progress = lib ? lib.getMangaProgress(w.id) : null;
+  const chapters = w.chapters || [];
+  const first = chapters[0] || null;
+  const progressChapter = progress
+    ? (chapters.find((chapter) => chapter.id === progress.chapterId) || null)
+    : null;
+  const resumeId = progress ? ((progressChapter && progressChapter.id) || progress.chapterId) : '';
+  const resumeNumber = progressChapter ? progressChapter.number : (progress ? progress.number : 0);
+
+  const credits = [
+    w.author ? `Roteiro: ${w.author}` : '',
+    w.artist && w.artist !== w.author ? `Arte: ${w.artist}` : '',
+  ].filter(Boolean).join(' · ');
+
+  els.mangaWorkHead.classList.remove('hidden');
+  els.mangaWorkHead.innerHTML = `
+    <div class="anime-backdrop" style="background-image:url('${escapeHtml(w.cover || '')}')"></div>
+    <div class="anime-cover" style="background-image:url('${escapeHtml(w.cover || '')}')"></div>
+    <div class="anime-info">
+      <h2>${escapeHtml(w.title)}</h2>
+      ${w.altTitle ? `<p class="muted">${escapeHtml(w.altTitle)}</p>` : ''}
+      <p class="muted">${escapeHtml(meta || '—')}</p>
+      <div class="chips">
+        ${(w.genres || []).map((genre) => `<button type="button" class="chip chip-link" data-manga-genre="${escapeHtml(genre)}" title="Ver mangás de ${escapeHtml(genre)}">${escapeHtml(genre)}</button>`).join('')}
+      </div>
+      ${credits ? `<p class="muted">${escapeHtml(credits)}</p>` : ''}
+      <p class="anime-desc manga-desc">${escapeHtml(w.description || '')}</p>
+      <div class="anime-actions">
+        <button id="manga-fav-btn" type="button" class="ghost fav-toggle${favorite ? ' active' : ''}" aria-pressed="${favorite}">${favorite ? '♥ Nos favoritos' : '♡ Favoritar'}</button>
+        ${resumeId ? `<button id="manga-resume-btn" type="button" class="primary">Continuar cap. ${escapeHtml(resumeNumber)}</button>` : (first ? `<button id="manga-start-btn" type="button" class="primary">Ler cap. ${escapeHtml(first.number)}</button>` : '')}
+      </div>
+    </div>`;
+
+  els.mangaWorkHead.querySelectorAll('.chip-link').forEach((chip) => {
+    chip.addEventListener('click', () => openManga({ genre: chip.dataset.mangaGenre || '' }));
+  });
+
+  const favBtn = $('#manga-fav-btn');
+  favBtn?.addEventListener('click', () => {
+    if (!lib) return;
+    const on = lib.toggleMangaFavorite({
+      id: w.id,
+      slug: w.slug,
+      title: w.title,
+      cover: w.cover,
+      year: w.year,
+      status: w.status,
+      type: w.type,
+    });
+    favBtn.classList.toggle('active', on);
+    favBtn.setAttribute('aria-pressed', String(on));
+    favBtn.textContent = on ? '♥ Nos favoritos' : '♡ Favoritar';
+  });
+
+  if (resumeId) {
+    $('#manga-resume-btn')?.addEventListener('click', () => openReader(resumeId));
+  } else if (first) {
+    $('#manga-start-btn')?.addEventListener('click', () => openReader(first.id));
+  }
+
+  renderMangaChapters();
+}
+
+function formatShortDate(value) {
+  try {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(date);
+  } catch {
+    return '';
+  }
+}
+
+function renderMangaChapters() {
+  const w = state.mangaWork;
+  if (!w) return;
+  const chapters = w.chapters || [];
+
+  els.mangaChaptersMeta.textContent = chapters.length
+    ? `${chapters.length} capítulo${chapters.length === 1 ? '' : 's'}`
+    : '';
+  els.mangaChapters.innerHTML = '';
+
+  if (!chapters.length) {
+    els.mangaWorkStatus.textContent = 'Nenhum capítulo publicado ainda.';
+    return;
+  }
+
+  els.mangaWorkStatus.textContent = '';
+  const progress = lib ? lib.getMangaProgress(w.id) : null;
+
+  for (const chapter of chapters) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `manga-chapter${progress && progress.chapterId === chapter.id ? ' current' : ''}`;
+    const label = chapter.label ? `Cap. ${chapter.number} · ${chapter.label}` : `Cap. ${chapter.number}`;
+    const sub = chapter.title
+      ? chapter.title
+      : (chapter.publishedAt ? formatShortDate(chapter.publishedAt) : '—');
+    button.innerHTML = `
+      <span class="manga-chapter-number">${escapeHtml(label)}</span>
+      <span class="manga-chapter-title">${escapeHtml(sub)}</span>`;
+    button.addEventListener('click', () => openReader(chapter.id));
+    els.mangaChapters.appendChild(button);
+  }
+
+  if (state.pendingChapter) {
+    const wanted = state.pendingChapter;
+    state.pendingChapter = null;
+    if (chapters.some((chapter) => chapter.id === wanted)) openReader(wanted);
+  }
+}
+
+/* ---------- leitor de mangá ---------- */
+
+function setReaderNav(data) {
+  const chapter = data.chapter || {};
+  const work = data.work || {};
+  els.readerWork.textContent = work.title || 'Mangá';
+  els.readerChapter.textContent = chapter.title
+    ? `Cap. ${chapter.number} · ${chapter.title}`
+    : `Cap. ${chapter.number}${chapter.label ? ` · ${chapter.label}` : ''}`;
+
+  els.readerSelect.innerHTML = (data.chapters || [])
+    .map((ch) => {
+      const text = `Cap. ${ch.number}${ch.label ? ` · ${ch.label}` : ''}${ch.title ? ` — ${ch.title}` : ''}`;
+      return `<option value="${escapeHtml(ch.id)}">${escapeHtml(text)}</option>`;
+    })
+    .join('');
+  els.readerSelect.value = chapter.id || '';
+
+  const sync = (button, target, fallback) => {
+    button.disabled = !target;
+    button.dataset.chapter = target ? target.id : '';
+    if (fallback !== undefined) button.textContent = target ? fallback(target) : fallback(null);
+  };
+  sync(els.readerPrev, data.prev || null);
+  sync(els.readerNext, data.next || null);
+  sync(els.readerPrevEnd, data.prev || null, (target) => (target ? `‹ Cap. ${target.number}` : '‹ Capítulo anterior'));
+  sync(els.readerNextEnd, data.next || null, (target) => (target ? `Cap. ${target.number} ›` : 'Fim dos capítulos'));
+}
+
+function closeReader() {
+  if (!els.reader || els.reader.classList.contains('hidden')) return;
+  els.reader.classList.add('hidden');
+  els.readerBody.innerHTML = '';
+  document.body.classList.remove('locked');
+  state.chapter = null;
+  if (state.mangaWork && !els.mangaWorkView.classList.contains('hidden')) renderMangaWork();
+  renderMangaContinue();
+}
+
+async function openReader(chapterId) {
+  if (!chapterId) return;
+  els.reader.classList.remove('hidden');
+  document.body.classList.add('locked');
+  els.readerBody.scrollTop = 0;
+  els.readerBody.innerHTML = '<p class="status">Carregando capítulo…</p>';
+  els.readerStatus.textContent = '';
+  state.chapter = null;
+
+  try {
+    const res = await fetch(apiUrl(`/api/manga/chapter/${encodeURIComponent(chapterId)}`));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'falha ao abrir o capítulo');
+
+    state.chapter = data;
+    setReaderNav(data);
+    els.readerBody.innerHTML = '';
+    els.readerBody.scrollTop = 0;
+
+    if (data.chapter.isNovel) {
+      const text = document.createElement('div');
+      text.className = 'reader-text';
+      const paragraphs = String(data.chapter.content || '').split(/\n{2,}/).filter((block) => block.trim());
+      if (paragraphs.length) text.innerHTML = paragraphs.map((block) => `<p>${escapeHtml(block)}</p>`).join('');
+      else text.innerHTML = '<p class="status">Capítulo sem texto disponível.</p>';
+      els.readerBody.appendChild(text);
+    } else {
+      const pages = data.chapter.pages || [];
+      if (!pages.length) {
+        els.readerBody.innerHTML = '<p class="status">Nenhuma página disponível para este capítulo.</p>';
+      }
+      pages.forEach((page, index) => {
+        const img = document.createElement('img');
+        img.className = 'reader-page';
+        img.src = page;
+        img.alt = `Página ${index + 1}`;
+        img.decoding = 'async';
+        img.loading = index < 3 ? 'eager' : 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+        });
+        els.readerBody.appendChild(img);
+      });
+    }
+
+    if (data.chapter.authorNote) {
+      const note = document.createElement('p');
+      note.className = 'reader-note';
+      note.textContent = `Nota do autor: ${data.chapter.authorNote}`;
+      els.readerBody.appendChild(note);
+    }
+
+    if (lib && data.work?.id && data.chapter?.id) {
+      lib.saveMangaProgress({
+        workId: data.work.id,
+        slug: data.work.slug,
+        title: data.work.title,
+        cover: data.work.cover,
+        chapterId: data.chapter.id,
+        number: data.chapter.number,
+        chapterLabel: data.chapter.label,
+      });
+      els.mangaContinue.classList.remove('hidden');
+    }
+  } catch (err) {
+    els.readerBody.innerHTML = `<p class="status">${escapeHtml(err.message || 'capítulo indisponível')}</p>`;
+  }
+}
+
 /* ---------- eventos ---------- */
 
 els.searchForm.addEventListener('submit', (event) => {
@@ -1270,6 +1792,51 @@ els.animeBack.addEventListener('click', () => {
   else goHome();
 });
 
+els.mangaBtn.addEventListener('click', () => openManga({}));
+els.mangaBack.addEventListener('click', goHome);
+els.mangaWorkBack.addEventListener('click', () => {
+  showView('manga');
+  renderMangaContinue();
+  if (!state.manga.loaded) loadManga();
+});
+
+els.mangaForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  state.manga.q = els.mangaQ.value.trim();
+  state.manga.genre = els.mangaGenre.value;
+  state.manga.type = els.mangaType.value;
+  state.manga.status = els.mangaStatus.value;
+  state.manga.sort = els.mangaSort.value || 'recent';
+  state.manga.page = 1;
+  loadManga();
+});
+
+for (const select of [els.mangaGenre, els.mangaType, els.mangaStatus, els.mangaSort]) {
+  select.addEventListener('change', () => {
+    state.manga.q = els.mangaQ.value.trim();
+    state.manga.genre = els.mangaGenre.value;
+    state.manga.type = els.mangaType.value;
+    state.manga.status = els.mangaStatus.value;
+    state.manga.sort = els.mangaSort.value || 'recent';
+    state.manga.page = 1;
+    loadManga();
+  });
+}
+
+els.readerClose.addEventListener('click', closeReader);
+els.readerTop.addEventListener('click', () => {
+  els.readerBody.scrollTo({ top: 0, behavior: 'smooth' });
+});
+for (const button of [els.readerPrev, els.readerNext, els.readerPrevEnd, els.readerNextEnd]) {
+  button.addEventListener('click', () => {
+    const id = button.dataset.chapter || '';
+    if (id) openReader(id);
+  });
+}
+els.readerSelect.addEventListener('change', () => {
+  if (els.readerSelect.value) openReader(els.readerSelect.value);
+});
+
 els.logo.addEventListener('click', goHome);
 els.homeBtn.addEventListener('click', goHome);
 els.listBtn.addEventListener('click', openList);
@@ -1281,6 +1848,11 @@ els.player.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && els.reader && !els.reader.classList.contains('hidden')) {
+    closeReader();
+    return;
+  }
+
   if (event.key === 'Escape' && !els.player.classList.contains('hidden')) {
     closePlayer();
     return;

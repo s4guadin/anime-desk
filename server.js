@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as animefire from './src/animefire.js';
+import * as manga from './src/nexus.js';
 import { createCommentStore } from './src/comments.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,53 @@ app.get('/api/animefire/hls/:episodeId/:audio', async (req, res) => {
   } catch (err) {
     if (!res.headersSent) res.status(502).json({ error: err.message });
     else res.end();
+  }
+});
+
+/** Mangás (Nexus): catálogo com busca/filtros e paginação. */
+app.get('/api/manga', async (req, res) => {
+  try {
+    res.json(await manga.list({
+      q: String(req.query.q || ''),
+      genre: String(req.query.genre || ''),
+      type: String(req.query.type || ''),
+      status: String(req.query.status || ''),
+      sort: String(req.query.sort || 'recent'),
+      page: Math.max(1, Number(req.query.page) || 1),
+    }));
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+/** Ficha do mangá (slug ou id) + capítulos. */
+app.get('/api/manga/work/:ref', async (req, res) => {
+  const ref = req.params.ref;
+  if (!manga.safeWorkRef(ref)) return res.status(400).json({ error: 'slug inválido' });
+
+  try {
+    const data = await manga.work(ref);
+    if (!data) return res.status(404).json({ error: 'mangá não encontrado' });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+/** Capítulo (UUID): páginas, vizinhos e lista da obra. */
+app.get('/api/manga/chapter/:id', async (req, res) => {
+  const id = req.params.id;
+  if (!manga.safeChapterId(id)) return res.status(400).json({ error: 'id inválido' });
+
+  try {
+    const data = await manga.chapter(id);
+    if (!data) return res.status(404).json({ error: 'capítulo não encontrado' });
+    if (!data.access.allowed) {
+      return res.status(403).json({ error: 'capítulo bloqueado', reason: data.access.reason });
+    }
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message });
   }
 });
 

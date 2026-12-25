@@ -12,6 +12,9 @@
  *   GET /api/animefire/hls/:episodeId/:audio        (master; ?u= para variante/segmento)
  *   GET /api/comments/:animeId                      (comentários do anime)
  *   POST /api/comments/:animeId                     (corpo JSON: { name, text })
+ *   GET /api/manga?q=&genre=&type=&status=&sort=&page=   catálogo de mangás
+ *   GET /api/manga/work/:slug                       ficha + capítulos
+ *   GET /api/manga/chapter/:chapterId               páginas do capítulo
  *
  * A lógica de catálogo e a reescrita das playlists vivem em
  * `shared/animefire-core.js`, compartilhadas com o servidor Node. Aqui fica o
@@ -35,8 +38,10 @@ import {
   parseCommentList,
   validateComment,
 } from '../shared/comments.js';
+import { createNexus } from '../shared/nexus-core.js';
 
 const provider = createAnimefire();
+const manga = createNexus();
 
 const COMMENT_KEY = (animeId) => `comments:${animeId}`;
 const RATE_KEY = (hash) => `rate:${hash}`;
@@ -254,6 +259,58 @@ async function route(request, env = {}) {
         audio: url.searchParams.get('audio') || '',
         page: Math.max(1, Number(url.searchParams.get('page')) || 1),
       }));
+    } catch (err) {
+      return jsonResponse(request, { error: err.message }, 502);
+    }
+  }
+
+  if (p === '/api/manga') {
+    try {
+      return jsonResponse(request, await manga.list({
+        q: url.searchParams.get('q') || '',
+        genre: url.searchParams.get('genre') || '',
+        type: url.searchParams.get('type') || '',
+        status: url.searchParams.get('status') || '',
+        sort: url.searchParams.get('sort') || 'recent',
+        page: Math.max(1, Number(url.searchParams.get('page')) || 1),
+      }));
+    } catch (err) {
+      return jsonResponse(request, { error: err.message }, 502);
+    }
+  }
+
+  if (p.startsWith('/api/manga/work/')) {
+    let ref;
+    try {
+      ref = decodeURIComponent(p.slice('/api/manga/work/'.length));
+    } catch {
+      return jsonResponse(request, { error: 'slug inválido' }, 400);
+    }
+    if (!manga.safeWorkRef(ref)) return jsonResponse(request, { error: 'slug inválido' }, 400);
+    try {
+      const data = await manga.work(ref);
+      if (!data) return jsonResponse(request, { error: 'mangá não encontrado' }, 404);
+      return jsonResponse(request, data);
+    } catch (err) {
+      return jsonResponse(request, { error: err.message }, 502);
+    }
+  }
+
+  if (p.startsWith('/api/manga/chapter/')) {
+    let id;
+    try {
+      id = decodeURIComponent(p.slice('/api/manga/chapter/'.length));
+    } catch {
+      return jsonResponse(request, { error: 'id inválido' }, 400);
+    }
+    if (!manga.safeChapterId(id)) return jsonResponse(request, { error: 'id inválido' }, 400);
+    try {
+      const data = await manga.chapter(id);
+      if (!data) return jsonResponse(request, { error: 'capítulo não encontrado' }, 404);
+      if (!data.access.allowed) {
+        return jsonResponse(request, { error: 'capítulo bloqueado', reason: data.access.reason }, 403);
+      }
+      return jsonResponse(request, data);
     } catch (err) {
       return jsonResponse(request, { error: err.message }, 502);
     }
