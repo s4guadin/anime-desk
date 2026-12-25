@@ -137,6 +137,9 @@ test('GET /api/home devolve hero, fileiras e gêneros normalizados', async () =>
   const body = await res.json();
   assert.equal(body.hero[0].title, 'Destaque');
   assert.equal(body.rows[0].items[0].title, 'Anime 2');
+  const dec2000 = body.rows.find((row) => row.key === 'decade-2000');
+  assert.ok(dec2000 && dec2000.items.length > 0, 'fileira dos anos 2000 veio do dataset');
+  assert.ok(dec2000.items.every((item) => Number(item.year) >= 2000 && Number(item.year) <= 2009));
   assert.deepEqual(body.genres, ['Ação']);
 });
 

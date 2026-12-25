@@ -62,6 +62,13 @@ Variáveis de ambiente:
   `tag-martial-arts`, `tag-swordplay`, `tag-love-triangle`, `tag-politics`,
   `tag-war`, `tag-witch`, `tag-robots`, `tag-post-apocalyptic`, `tag-vampire`,
   `tag-idol`, `tag-animals`, `tag-guns`).
+- **Fileiras por década**: Animes dos anos 2000, Animes dos anos 2010,
+  Animes dos anos 90, Animes dos anos 80 e Clássicos dos anos 60 e 70. A API
+  não filtra por ano, então o catálogo é varrido por
+  `scripts/build-decades.mjs` (`npm run decades`), que grava
+  `shared/decades-data.js` (40/40/36/36/20 títulos: mais curtidos primeiro,
+  depois atividade mais recente). O snapshot atual é de `DECADES_SNAPSHOT_AT`.
+- **Filmes**: fileira com `/animes/filmes` (longas de anime, 30 por página).
 - **Novos episódios** mostra cartões de episódio (`EP 9`) e abre direto no
   player do episódio, na temporada certa.
 - Cartões de anime abrem a página do anime; o coração no canto do cartão
@@ -188,7 +195,9 @@ anime-desk/
 ├─ server.js               # rotas HTTP Express e proxy (Node)
 ├─ shared/
 │  ├─ animefire-core.js    # provedor + normalização + regras do proxy HLS
-│  └─ comments.js          # validação/limpeza de comentários + hash de IP
+│  ├─ comments.js          # validação/limpeza de comentários + hash de IP
+│  ├─ decades.js           # seleção pura das fileiras por década
+│  └─ decades-data.js      # snapshot do catálogo por década (gerado)
 ├─ src/
 │  ├─ animefire.js         # invólucro Node do núcleo (node:stream)
 │  └─ comments.js          # store local de comentários (data/comments.json)
@@ -202,11 +211,13 @@ anime-desk/
 │  ├─ app.js               # hero em slides, fileiras, busca, temporadas, episódios, player, listas, comentários
 │  └─ style.css
 ├─ scripts/
-│  └─ build-pages.mjs      # gera dist-pages/ (copia public/ e injeta config.js)
+│  ├─ build-pages.mjs      # gera dist-pages/ (copia public/ e injeta config.js)
+│  └─ build-decades.mjs    # varre /animes e regenera shared/decades-data.js
 ├─ tests/
 │  ├─ core.test.mjs        # núcleo compartilhado (fetch stub)
 │  ├─ worker.test.mjs      # rotas, CORS e proxy HLS do Worker
 │  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
+│  ├─ decades.test.mjs     # seleção por década + coerência do dataset
 │  └─ library.test.mjs     # favoritos/progresso em localStorage (vm)
 └─ deploy/
    └─ cloudflare-tunnel.ps1
@@ -218,7 +229,8 @@ anime-desk/
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (46 testes, sem dependências)
+npm test         # node --test tests/  (51 testes, sem dependências)
+npm run decades  # regenera shared/decades-data.js (varre ~117 páginas)
 ```
 
 ## Deploy
@@ -293,6 +305,10 @@ O script sobe o servidor se precisar e abre um quick tunnel
 - O caminho do stream é opaco por episódio e a URL é estável para o mesmo
   episódio; o host do CDN é lido do payload, então mudança de host não exige
   mexer no código.
+- As fileiras por década usam snapshot estático (a API não aceita filtro de
+  ano): catálogo novo só entra nas décadas depois de `npm run decades` e novo
+  deploy do Worker; `/api/home` acrescenta as décadas e a fileira Filmes
+  depois das fileiras da API (cache de 10 min).
 - Faixas marcadas `is_offline` não aparecem no player; episódio sem nenhuma
   faixa online mostra "Sem stream disponível para este episódio".
 - A API do AnimeFire é pública; o app só lê (nenhum POST/PUT).

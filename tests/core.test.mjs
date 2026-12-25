@@ -189,6 +189,9 @@ test('home normaliza hero, fileiras e gêneros e usa cache', async () => {
     if (String(url).startsWith('https://api.animefire.one/animes?page=1')) {
       return jsonResponse({ meta: { genres: ['Ação', 'Comédia'] } });
     }
+    if (String(url).startsWith('https://api.animefire.one/animes/filmes?page=1')) {
+      return jsonResponse({ data: [{ id: 'f1', titles: { BR: 'Filme 1' }, poster_src: 'f.jpg', published_at: '2020-01-01' }] });
+    }
     throw new Error(`url inesperada: ${url}`);
   };
 
@@ -199,15 +202,30 @@ test('home normaliza hero, fileiras e gêneros e usa cache', async () => {
   assert.equal(data.hero[0].title, 'Destaque');
   assert.equal(data.hero[0].backdrop, 'b.jpg');
   assert.deepEqual(data.hero[0].firstEpisode, { id: 'e1', season: 1, number: 1 });
-  assert.equal(data.rows.length, 1);
-  assert.equal(data.rows[0].items[0].kind, 'episode');
-  assert.equal(data.rows[0].items[0].number, 9);
-  assert.equal(data.rows[0].items[1].kind, 'anime');
+
+  const newRow = data.rows.find((row) => row.key === 'new');
+  assert.ok(newRow, 'fileira da API presente');
+  assert.equal(newRow.items[0].kind, 'episode');
+  assert.equal(newRow.items[0].number, 9);
+  assert.equal(newRow.items[1].kind, 'anime');
+
+  for (const key of ['decade-2000', 'decade-2010', 'decade-1990', 'decade-1980', 'decade-classic']) {
+    const row = data.rows.find((entry) => entry.key === key);
+    assert.ok(row, `fileira ${key} presente`);
+    assert.ok(row.items.length > 0, `fileira ${key} com itens`);
+    assert.equal(row.items[0].kind, 'anime');
+    assert.equal(row.items[0].coverSet, '', 'dataset compacto sem srcset');
+  }
+
+  const filmesRow = data.rows.find((row) => row.key === 'filmes');
+  assert.ok(filmesRow, 'fileira Filmes presente');
+  assert.equal(filmesRow.items[0].title, 'Filme 1');
+
   assert.deepEqual(data.genres, ['Ação', 'Comédia']);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 
   await client.home();
-  assert.equal(calls.length, 2, 'segunda chamada sai do cache');
+  assert.equal(calls.length, 3, 'segunda chamada sai do cache');
 });
 
 test('home falha quando /home vem vazio e tenta de novo ao falhar', async () => {
@@ -370,5 +388,5 @@ test('clearCache força nova busca', async () => {
   const before = hits;
   client.clearCache();
   await client.home();
-  assert.equal(hits, before + 2);
+  assert.equal(hits, before + 3);
 });

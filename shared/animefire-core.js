@@ -16,6 +16,9 @@
  *   GET /episode/:id                           streams HLS por faixa de áudio
  */
 
+import { DECADE_CONFIG } from './decades.js';
+import { DECADE_CARDS } from './decades-data.js';
+
 export const DEFAULT_API = 'https://api.animefire.one';
 export const DEFAULT_SITE = 'https://animefire.one';
 export const USER_AGENT =
@@ -273,15 +276,16 @@ export function createAnimefire({
     const hit = cached(key);
     if (hit) return hit;
 
-    const [json, list] = await Promise.all([
+    const [json, list, filmes] = await Promise.all([
       getJson('/home?v=3'),
       getJson('/animes?page=1&v=3').catch(() => null),
+      getJson('/animes/filmes?page=1&v=3').catch(() => null),
     ]);
     const data = json?.data;
     if (!data) throw new Error('resposta vazia de /home');
 
     const hero = (data.hero?.items || []).map(normalizeHero);
-    const rows = (data.carousels || [])
+    const apiRows = (data.carousels || [])
       .map((carousel) => ({
         key: carousel.key || '',
         title: carousel.title || '',
@@ -289,6 +293,25 @@ export function createAnimefire({
         items: (carousel.items || []).map(normalizeRowItem),
       }))
       .filter((row) => row.items.length);
+
+    // Fileiras por década: dataset estático (a API não filtra por ano).
+    const decadeRows = DECADE_CONFIG
+      .map((config) => ({
+        key: config.key,
+        title: config.title,
+        sub: config.sub,
+        items: (DECADE_CARDS[config.key] || []).map(normalizeCard),
+      }))
+      .filter((row) => row.items.length);
+
+    const filmesRow = {
+      key: 'filmes',
+      title: 'Filmes',
+      sub: 'longas de anime',
+      items: (filmes?.data || []).map(normalizeCard),
+    };
+
+    const rows = [...apiRows, ...decadeRows, filmesRow].filter((row) => row.items.length);
 
     return remember(key, { hero, rows, genres: list?.meta?.genres || [] });
   }
