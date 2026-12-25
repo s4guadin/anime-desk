@@ -210,6 +210,20 @@ test('favoritos de mangá alternam, listam e removem', () => {
   assert.equal(lib.toggleMangaFavorite(null), false);
 });
 
+test('favorito e progresso de mangá guardam o selo nsfw', () => {
+  const lib = loadLibrary(memoryStorage());
+  lib.toggleMangaFavorite({ id: 'm9', slug: 'adulto', title: 'Adulto', nsfw: true });
+  lib.toggleMangaFavorite({ id: 'm10', slug: 'safe', title: 'Safe' });
+  const favs = lib.getMangaFavorites();
+  assert.equal(favs.find((item) => item.id === 'm9').nsfw, true);
+  assert.equal(favs.find((item) => item.id === 'm10').nsfw, false);
+
+  lib.saveMangaProgress({ workId: 'w9', slug: 'adulto', title: 'Adulto', chapterId: 'c1', number: 1, nsfw: true });
+  lib.saveMangaProgress({ workId: 'w10', slug: 'safe', title: 'Safe', chapterId: 'c2', number: 2 });
+  assert.equal(lib.getMangaProgress('w9').nsfw, true);
+  assert.equal(lib.getMangaProgress('w10').nsfw, false);
+});
+
 test('progresso de mangá: um registro por obra, exige workId e chapterId', () => {
   const lib = loadLibrary(memoryStorage());
   assert.equal(lib.MANGA_PROGRESS_KEY, 'anime-desk-manga-progress');

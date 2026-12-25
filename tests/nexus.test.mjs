@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  NSFW_RATINGS_FILTER,
+  allowNsfwParam,
   assetUrl,
   cleanSearch,
   createNexus,
+  isNsfwWork,
   normalizeReaderPayload,
   parseContentRange,
   safeChapterId,
@@ -78,6 +81,28 @@ test('cleanSearch remove caracteres que quebram o filtro or do PostgREST', () =>
   assert.equal(cleanSearch('  bleach  '), 'bleach');
   assert.equal(cleanSearch('a,b(c)*d:"e"'), 'a b c d e');
   assert.equal(cleanSearch('x'.repeat(200)).length, 80);
+});
+
+test('isNsfwWork e allowNsfwParam definem o conteúdo adulto e o parâmetro nsfw', () => {
+  assert.equal(isNsfwWork({ content_rating: 'ADULT' }), true);
+  assert.equal(isNsfwWork({ content_rating: 'EROTICA' }), true);
+  assert.equal(isNsfwWork({ content_rating: 'SEXUAL_VIOLENCE' }), true);
+  assert.equal(isNsfwWork({ content_rating: 'GORE', content_ratings: ['GORE', 'EROTICA'] }), true);
+  assert.equal(isNsfwWork({ content_rating: 'GORE', content_ratings: ['GORE', 'SUGGESTIVE'] }), false);
+  assert.equal(isNsfwWork({ content_rating: 'SUGGESTIVE' }), false);
+  assert.equal(isNsfwWork({ content_rating: 'SAFE' }), false);
+  assert.equal(isNsfwWork(null), false);
+
+  assert.equal(allowNsfwParam(undefined), true, 'sem parâmetro mostra tudo');
+  assert.equal(allowNsfwParam(''), true);
+  assert.equal(allowNsfwParam('1'), true);
+  assert.equal(allowNsfwParam('true'), true);
+  assert.equal(allowNsfwParam('0'), false);
+  assert.equal(allowNsfwParam(0), false);
+  assert.equal(allowNsfwParam('false'), false);
+  assert.equal(allowNsfwParam('off'), false);
+  assert.equal(allowNsfwParam('no'), false);
+  assert.equal(NSFW_RATINGS_FILTER, 'not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}');
 });
 
 test('validadores de ref e de chapterId', () => {
@@ -191,6 +216,86 @@ test('list usa cache para consultas repetidas', async () => {
   assert.equal(workCalls, 1);
 });
 
+/* ---------- NSFW ---------- */
+
+test('list marca cartões NSFW e, com nsfw=0, filtra o rating e esconde o gênero Hentai', async () => {
+  const genres = [{ id: 'g1', name: 'Ação' }, { id: 'g2', name: 'Hentai' }];
+  const rows = [
+    { ...workRow({ id: 'safe' }), work_genres: [{ genre_id: 'g1' }] },
+    { ...workRow({ id: 'adult', content_rating: 'ADULT', content_ratings: ['ADULT'] }), work_genres: [{ genre_id: 'g1' }] },
+    { ...workRow({ id: 'hentai', content_rating: 'SAFE', content_ratings: ['SAFE'] }), work_genres: [{ genre_id: 'g2' }] },
+    { ...workRow({ id: 'erotica', content_rating: 'GORE', content_ratings: ['GORE', 'EROTICA'] }), work_genres: [{ genre_id: 'g1' }] },
+  ];
+  const fetchImpl = stubFetch([
+    (url) => (url.includes('/rest/v1/genres?') ? json(genres) : null),
+    (url) => (url.includes('/rest/v1/works?') ? json(rows, 206, { 'content-range': '0-3/4' }) : null),
+    (url) => (url.includes('/rpc/get_chapter_counts_by_work') ? json([]) : null),
+  ]);
+  const nexus = createNexus({ fetchImpl });
+
+  const hidden = await nexus.list({ nsfw: '0' });
+  assert.equal(hidden.nsfw, false);
+  assert.deepEqual(hidden.genres, ['Ação'], 'Hentai some da lista de gêneros');
+  assert.deepEqual(hidden.results.map((card) => card.nsfw), [false, true, true, true]);
+
+  const worksCall = fetchImpl.calls.find((call) => call.url.includes('/rest/v1/works?'));
+  const decoded = decodeURIComponent(worksCall.url);
+  assert.ok(decoded.includes(`content_ratings=${NSFW_RATINGS_FILTER}`));
+  // GORE e SUGGESTIVE continuam visíveis no filtro
+  assert.ok(!NSFW_RATINGS_FILTER.includes('GORE'));
+  assert.ok(!NSFW_RATINGS_FILTER.includes('SUGGESTIVE'));
+
+  // nsfw=1 (padrão) usa cache separado e não filtra
+  const callsBefore = fetchImpl.calls.length;
+  const shown = await nexus.list({ nsfw: '1' });
+  assert.equal(shown.nsfw, true);
+  assert.deepEqual(shown.genres, ['Ação', 'Hentai']);
+  assert.deepEqual(shown.results.map((card) => card.nsfw), [false, true, true, true]);
+  assert.ok(fetchImpl.calls.length > callsBefore, 'não reaproveita o cache do filtro');
+  const worksAll = fetchImpl.calls.filter((call) => call.url.includes('/rest/v1/works?')).at(-1);
+  assert.ok(!worksAll.url.includes('content_ratings='));
+
+  // cache por modo
+  await nexus.list({ nsfw: false });
+  assert.equal(fetchImpl.calls.filter((call) => call.url.includes('/rest/v1/works?')).length, 2);
+});
+
+test('work e leitor levam o selo nsfw (rating adulto ou gênero Hentai)', async () => {
+  const genres = [{ id: 'g1', name: 'Ação' }, { id: 'g2', name: 'Hentai' }];
+  const detail = {
+    ...workRow({ id: 'w9', slug: 'adulto', content_rating: 'SAFE', content_ratings: ['SAFE'] }),
+    description: 'Sinopse', author: 'A', artist: 'A', is_licensed: false, official_url: null,
+    scan: null, work_genres: [{ genre_id: 'g2' }], work_themes: [], work_formats: [],
+  };
+  const fetchImpl = stubFetch([
+    (url) => (url.includes('/rest/v1/genres?') ? json(genres) : null),
+    (url) => (url.includes('/rest/v1/themes?') ? json([]) : null),
+    (url) => (url.includes('/rest/v1/formats?') ? json([]) : null),
+    (url) => (url.includes('/rest/v1/works?') ? json([detail]) : null),
+    (url) => (url.includes('/rest/v1/chapters?') ? json([]) : null),
+  ]);
+  const nexus = createNexus({ fetchImpl });
+
+  const hentai = await nexus.work('adulto');
+  assert.equal(hentai.nsfw, true, 'gênero Hentai marca como NSFW');
+  assert.deepEqual(hentai.genres, ['Hentai']);
+
+  const reader = normalizeReaderPayload({
+    chapter: { id: 'c1', number: 1, pages: [] },
+    work: { id: 'w1', slug: 'x', title: 'X', content_rating: 'EROTICA' },
+    allChapters: [],
+  });
+  assert.equal(reader.work.nsfw, true);
+  assert.equal(reader.work.contentRating, 'EROTICA');
+
+  const safeReader = normalizeReaderPayload({
+    chapter: { id: 'c1', number: 1, pages: [] },
+    work: { id: 'w1', slug: 'x', title: 'X', content_rating: 'SAFE' },
+    allChapters: [],
+  });
+  assert.equal(safeReader.work.nsfw, false);
+});
+
 /* ---------- work ---------- */
 
 test('work por slug traz ficha completa com nomes de gênero/tema/formato e capítulos ordenados', async () => {
@@ -231,6 +336,7 @@ test('work por slug traz ficha completa com nomes de gênero/tema/formato e cap�
   assert.deepEqual(out.chapters.map((c) => c.id), ['c1', 'c2']);
   assert.equal(out.chapters[0].label, 'Prólogo');
   assert.equal(out.chapters[1].title, 'Dois');
+  assert.equal(out.nsfw, false, 'GORE não é NSFW');
 
   const worksCall = fetchImpl.calls.find((call) => call.url.includes('/rest/v1/works?'));
   assert.ok(decodeURIComponent(worksCall.url).includes('slug=eq.este-monstro-quer-me-devorar'));

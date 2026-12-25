@@ -99,6 +99,7 @@ app.get('/api/manga', async (req, res) => {
       status: String(req.query.status || ''),
       sort: String(req.query.sort || 'recent'),
       page: Math.max(1, Number(req.query.page) || 1),
+      nsfw: String(req.query.nsfw ?? '1'),
     }));
   } catch (err) {
     res.status(502).json({ error: err.message });

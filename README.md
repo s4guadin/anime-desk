@@ -6,9 +6,11 @@ filtros, página do anime com temporadas e episódios organizados, player HLS no
 navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
 comentários por anime. Tem também a aba **Mangás**, alimentada pelo catálogo
 público do **Nexus** (`nexusmangas.com`): busca, filtros, ficha da obra e
-leitor de capítulos (páginas webp em leitura vertical, ou texto em novels). E o
-**Perfil** (nome + senha): cria perfil, entra, mantém a sessão salva no
-navegador e, se a senha for perdida, manda a pessoa para o Discord do site.
+leitor de capítulos (páginas webp em leitura vertical, ou texto em novels), com
+um interruptor **NSFW** no topo (ligado por padrão) que mostra ou esconde as
+obras adultas. E o **Perfil** (nome + senha): cria perfil, entra, mantém a
+sessão salva no navegador e, se a senha for perdida, manda a pessoa para o
+Discord do site.
 
 ## Stack
 
@@ -169,6 +171,31 @@ cache em memória de 5 minutos. Capas e páginas ficam em
 - O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
   (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
 
+## NSFW (ativar/desativar)
+
+Botão **NSFW ON / NSFW OFF** no topo, ao lado de **Mangás**. Vem **ligado por
+padrão**: sem nada no `localStorage`, o site mostra o catálogo completo. A
+escolha fica em `localStorage["anime-desk-nsfw"]` (`'1'` ligado, `'0'`
+desligado) e vale por navegador.
+
+- **Ligado (padrão)**: catálogo e ficha mostram tudo; obras adultas ganham o
+  selo **18+** no cartão (e em **Continuar lendo**) e o chip **18+ NSFW** na
+  ficha.
+- **Desligado**: o catálogo chama `GET /api/manga?...&nsfw=0` e o servidor
+  filtra no Nexus por `content_ratings=not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}`
+  (o gênero **Hentai** também some do seletor), com total e paginação já sem
+  essas obras. Se a obra adulta estiver aberta, a ficha vira um aviso com o
+  botão **Ativar NSFW e ver**; o leitor não abre; obras adultas em **Continuar
+  lendo** ficam ocultas (o selo `nsfw` é guardado no favorito/progresso).
+- **O que conta como NSFW**: obra do Nexus cujo `content_rating` ou
+  `content_ratings` traga `ADULT`, `EROTICA` ou `SEXUAL_VIOLENCE`, ou que tenha
+  o gênero `Hentai`. `GORE` e `SUGGESTIVE` continuam visíveis. O JSON do
+  cartão, da ficha e do leitor trazem `nsfw: true/false`.
+- **Parâmetro `nsfw` na API**: ausente/`1` mostra tudo; `0`/`false`/`off`/`no`
+  oculta o conteúdo adulto. O cache do provedor separa os dois modos.
+- Os animes do AnimeFire não trazem classificação adulta na API; o interruptor
+  vale para o catálogo de mangás do Nexus.
+
 ## Perfil (nome + senha)
 
 Aba **Perfil** (botão no topo; mostra o nome quando há sessão). Sem e-mail, sem
@@ -283,7 +310,7 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |
 | `GET /api/comments/:animeId` | comentários do anime (mais recente primeiro) |
 | `POST /api/comments/:animeId` | envia comentário: JSON `{ name, text }` |
-| `GET /api/manga?q=&genre=&type=&status=&sort=&page=1` | catálogo de mangás (Nexus), 30 por página |
+| `GET /api/manga?q=&genre=&type=&status=&sort=&page=1&nsfw=1` | catálogo de mangás (Nexus), 30 por página; `nsfw=0` oculta obras adultas |
 | `GET /api/manga/work/:slug` | ficha do mangá (slug ou UUID) + capítulos |
 | `GET /api/manga/chapter/:chapterId` | páginas do capítulo, vizinhos e lista da obra |
 | `POST /api/auth/register` | cria perfil: JSON `{ name, password }` → `{ token, profile }` (201) |
@@ -327,7 +354,7 @@ anime-desk/
 │  ├─ worker.test.mjs      # rotas, CORS e proxy HLS do Worker
 │  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
 │  ├─ decades.test.mjs     # seleção por década + coerência do dataset
-│  ├─ nexus.test.mjs       # provedor de mangás (list/work/chapter, fetch stub)
+│  ├─ nexus.test.mjs       # provedor de mangás (list/work/chapter, filtro NSFW, fetch stub)
 │  ├─ accounts.test.mjs    # contas: regras, PBKDF2, Worker+KV e store local
 │  └─ library.test.mjs     # favoritos/progresso de anime e mangá em localStorage (vm)
 └─ deploy/
@@ -340,7 +367,7 @@ anime-desk/
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (77 testes, sem dependências)
+npm test         # node --test tests/  (82 testes, sem dependências)
 npm run decades  # regenera shared/decades-data.js (varre ~117 páginas)
 ```
 
@@ -433,7 +460,8 @@ O script sobe o servidor se precisar e abre um quick tunnel
   dispositivos. Chaves: `anime-desk-favorites`, `anime-desk-progress`,
   `anime-desk-manga-favorites`, `anime-desk-manga-progress`,
   `anime-desk-audio`, `anime-desk-comment-name`, `anime-desk-account`
-  (token + nome do perfil logado).
+  (token + nome do perfil logado), `anime-desk-nsfw` (`'1'`/`'0'`, ausente =
+  ligado).
 - Contas são locais ao site (KV/JSON): não há e-mail, verificação nem
   recuperação automática de senha — quem perde a senha é levado ao Discord do
   site. Não existe sincronização entre contas e os favoritos/progresso locais

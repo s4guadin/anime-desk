@@ -9,6 +9,7 @@ const CDN_SEG = 'https://cdn.example/i/tok/seg1.ts';
 
 const originalFetch = globalThis.fetch;
 let cdnCalls = [];
+let upstreamCalls = [];
 
 function apiHome() {
   return {
@@ -45,8 +46,10 @@ function jsonResponse(payload, status = 200) {
 
 beforeEach(() => {
   cdnCalls = [];
+  upstreamCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(typeof input === 'string' ? input : input.url || input.href);
+    upstreamCalls.push(url);
 
     if (url.startsWith('https://api.animefire.one/home')) return jsonResponse(apiHome());
     if (url.startsWith('https://api.animefire.one/animes?page=1')) {
@@ -295,6 +298,23 @@ test('GET /api/manga lista mangás normalizados com total e genêros', async () 
   assert.equal(body.results[0].chaptersCount, 12);
 });
 
+test('GET /api/manga?nsfw=0 filtra obras 18+ no Nexus; sem o parâmetro mostra tudo', async () => {
+  const res = await worker.fetch(req('/api/manga?nsfw=0&page=1'));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.nsfw, false);
+  assert.equal(body.results[0].nsfw, false);
+  const works = decodeURIComponent(upstreamCalls.find((url) => url.includes('/rest/v1/works?')) || '');
+  assert.ok(works.includes('content_ratings=not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}'));
+
+  upstreamCalls = [];
+  const all = await worker.fetch(req('/api/manga?page=2'));
+  assert.equal(all.status, 200);
+  assert.equal((await all.json()).nsfw, true);
+  const worksAll = upstreamCalls.find((url) => url.includes('/rest/v1/works?')) || '';
+  assert.ok(!worksAll.includes('content_ratings='));
+});
+
 test('GET /api/manga/work valida slug, 404 e 200 com capítulos', async () => {
   const invalid = await worker.fetch(req('/api/manga/work/id!invalido'));
   assert.equal(invalid.status, 400);
@@ -306,6 +326,7 @@ test('GET /api/manga/work valida slug, 404 e 200 com capítulos', async () => {
   assert.equal(ok.status, 200);
   const body = await ok.json();
   assert.equal(body.title, 'Mangá Teste');
+  assert.equal(body.nsfw, false);
   assert.deepEqual(body.genres, ['Ação']);
   assert.deepEqual(body.chapters.map((c) => c.id), ['c1', 'c2']);
 });

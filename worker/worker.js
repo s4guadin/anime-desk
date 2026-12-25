@@ -12,7 +12,7 @@
  *   GET /api/animefire/hls/:episodeId/:audio        (master; ?u= para variante/segmento)
  *   GET /api/comments/:animeId                      (comentários do anime)
  *   POST /api/comments/:animeId                     (corpo JSON: { name, text })
- *   GET /api/manga?q=&genre=&type=&status=&sort=&page=   catálogo de mangás
+ *   GET /api/manga?q=&genre=&type=&status=&sort=&page=&nsfw=   catálogo de mangás (nsfw=0 oculta 18+)
  *   GET /api/manga/work/:slug                       ficha + capítulos
  *   GET /api/manga/chapter/:chapterId               páginas do capítulo
  *   POST /api/auth/register                         cria perfil: JSON { name, password }
@@ -430,6 +430,7 @@ async function route(request, env = {}) {
         status: url.searchParams.get('status') || '',
         sort: url.searchParams.get('sort') || 'recent',
         page: Math.max(1, Number(url.searchParams.get('page')) || 1),
+        nsfw: url.searchParams.get('nsfw') ?? '1',
       }));
     } catch (err) {
       return jsonResponse(request, { error: err.message }, 502);

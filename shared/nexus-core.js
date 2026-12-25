@@ -41,6 +41,28 @@ export const MANGA_SORTS = {
   rating: 'avg_rating.desc.nullslast,rating_count.desc',
 };
 
+// NSFW = rating adulto no Nexus (`content_rating` ou o array `content_ratings`)
+// ou gênero Hentai. GORE e SUGGESTIVE não entram no filtro.
+export const NSFW_RATINGS = ['ADULT', 'EROTICA', 'SEXUAL_VIOLENCE'];
+export const NSFW_GENRES = ['Hentai'];
+export const NSFW_RATINGS_FILTER = `not.ov.{${NSFW_RATINGS.join(',')}}`;
+
+/** `nsfw` na query: ausente/vazio = mostra tudo; 0/false/off/no = oculta NSFW. */
+export function allowNsfwParam(value) {
+  if (value === undefined || value === null || value === '') return true;
+  const raw = String(value).trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+/** Obra com rating adulto (primário ou no array `content_ratings`). */
+export function isNsfwWork(row) {
+  if (!row || typeof row !== 'object') return false;
+  const ratings = [row.content_rating, ...(Array.isArray(row.content_ratings) ? row.content_ratings : [])]
+    .map((value) => String(value || '').trim().toUpperCase())
+    .filter(Boolean);
+  return ratings.some((value) => NSFW_RATINGS.includes(value));
+}
+
 const WORK_CARD_FIELDS =
   'id,slug,title,alternative_title,cover_url,status,type,release_year,' +
   'content_rating,demographic,avg_rating,rating_count,created_at';
@@ -104,7 +126,7 @@ export function parseContentRange(value) {
   return { start, end, total };
 }
 
-export function normalizeMangaCard(row, chaptersCount = 0) {
+export function normalizeMangaCard(row, chaptersCount = 0, extra = {}) {
   return {
     id: row.id,
     slug: row.slug || row.id,
@@ -119,6 +141,7 @@ export function normalizeMangaCard(row, chaptersCount = 0) {
     rating: numberOr(row.avg_rating, 0),
     ratingCount: numberOr(row.rating_count, 0),
     chaptersCount: numberOr(chaptersCount, 0),
+    nsfw: extra.nsfw !== undefined ? Boolean(extra.nsfw) : isNsfwWork(row),
   };
 }
 
@@ -169,6 +192,8 @@ export function normalizeReaderPayload(payload) {
       slug: work.slug || '',
       title: work.title || '',
       cover: assetUrl(work.cover_url || ''),
+      contentRating: work.content_rating || '',
+      nsfw: isNsfwWork(work),
     },
     chapters,
     prev,
@@ -185,6 +210,8 @@ function normalizeWorkDetail(row, { genres, themes, formats, chapters }) {
     .map((entry) => map.get(entry.genre_id ?? entry.theme_id ?? entry.format_id))
     .filter(Boolean);
 
+  const genreNamesForWork = pick(row.work_genres, genreNames);
+
   return {
     id: row.id,
     slug: row.slug || row.id,
@@ -197,6 +224,7 @@ function normalizeWorkDetail(row, { genres, themes, formats, chapters }) {
     type: row.type || '',
     demographic: row.demographic || '',
     contentRating: row.content_rating || '',
+    nsfw: isNsfwWork(row) || genreNamesForWork.some((name) => NSFW_GENRES.includes(name)),
     author: row.author || '',
     artist: row.artist || '',
     rating: numberOr(row.avg_rating, 0),
@@ -204,7 +232,7 @@ function normalizeWorkDetail(row, { genres, themes, formats, chapters }) {
     licensed: Boolean(row.is_licensed),
     officialUrl: row.official_url || '',
     scan: row.scan?.name || '',
-    genres: pick(row.work_genres, genreNames),
+    genres: genreNamesForWork,
     themes: pick(row.work_themes, themeNames),
     formats: pick(row.work_formats, formatNames),
     chapters: (chapters || [])
@@ -322,24 +350,31 @@ export function createNexus({
     return remember(key, rows);
   }
 
-  /** Catálogo / busca / filtros com paginação no servidor. */
-  async function list({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1 } = {}) {
+  /** Catálogo / busca / filtros com paginação no servidor. `nsfw=0` oculta obras 18+. */
+  async function list({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1, nsfw = true } = {}) {
     const query = cleanSearch(q);
     const wantedGenre = String(genre || '').trim();
     const wantedType = MANGA_TYPES.includes(type) ? type : '';
     const wantedStatus = MANGA_STATUSES.includes(status) ? status : '';
     const sortKey = Object.hasOwn(MANGA_SORTS, sort) ? sort : 'recent';
     const pageNum = Math.max(1, Math.trunc(Number(page) || 1));
-    const key = `list|${pageNum}|${wantedGenre}|${wantedType}|${wantedStatus}|${sortKey}|${query}`;
+    const allowNsfw = allowNsfwParam(nsfw);
+    const key = `list|${allowNsfw ? 'all' : 'sfw'}|${pageNum}|${wantedGenre}|${wantedType}|${wantedStatus}|${sortKey}|${query}`;
 
     const hit = cached(key);
     if (hit) return hit;
 
     const genreList = await genres().catch(() => []);
+    const genreNames = genreList
+      .map((g) => g.name)
+      .filter((name) => name && (allowNsfw || !NSFW_GENRES.includes(name)));
+    const nsfwGenreIds = new Set(
+      genreList.filter((g) => NSFW_GENRES.includes(g.name)).map((g) => g.id),
+    );
     const empty = {
       query, genre: wantedGenre, type: wantedType, status: wantedStatus, sort: sortKey,
-      page: pageNum, pages: 0, size: pageSize, total: 0,
-      genres: genreList.map((g) => g.name).filter(Boolean),
+      page: pageNum, pages: 0, size: pageSize, total: 0, nsfw: allowNsfw,
+      genres: genreNames,
       results: [],
     };
 
@@ -356,6 +391,8 @@ export function createNexus({
       select += ',work_genres(genre_id)';
     }
     params.set('select', select);
+
+    if (!allowNsfw) params.set('content_ratings', NSFW_RATINGS_FILTER);
 
     if (query) {
       const like = `*${query}*`;
@@ -381,13 +418,19 @@ export function createNexus({
       for (const entry of rpcRows || []) counts.set(entry.work_id, Number(entry.chapter_count) || 0);
     }
 
-    const results = rows.map((row) => normalizeMangaCard(row, counts.get(row.id) || 0));
+    const results = rows.map((row) => {
+      const rowGenres = Array.isArray(row.work_genres) ? row.work_genres : [];
+      const byGenre = rowGenres.some((entry) => nsfwGenreIds.has(entry.genre_id));
+      return normalizeMangaCard(row, counts.get(row.id) || 0, {
+        nsfw: isNsfwWork(row) || byGenre,
+      });
+    });
     return remember(key, {
       ...empty,
       page: pageNum,
       pages,
       total: totalCount,
-      genres: genreList.map((g) => g.name).filter(Boolean),
+      genres: genreNames,
       results,
     });
   }
