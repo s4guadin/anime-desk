@@ -281,22 +281,6 @@ button { cursor: pointer; }
 }
 
 #manga-btn { margin-left: auto; border-radius: 999px; padding: 9px 18px; }
-#nsfw-btn {
-  border-radius: 999px;
-  padding: 9px 16px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  border-color: var(--line);
-}
-#nsfw-btn:hover { color: var(--text); }
-#nsfw-btn.active {
-  border-color: rgba(244, 63, 94, 0.7);
-  background: rgba(244, 63, 94, 0.16);
-  color: #ffe4e8;
-  box-shadow: 0 0 16px rgba(244, 63, 94, 0.18);
-}
 #auth-btn {
   border-radius: 999px;
   padding: 9px 18px;
@@ -1701,6 +1685,36 @@ video {
   box-shadow: 0 14px 30px rgba(99, 102, 241, 0.42);
 }
 
+/* Olho do NSFW, ao lado do Buscar (sem texto). Ativo = conteúdo adulto oculto. */
+#nsfw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+#nsfw-btn svg { width: 20px; height: 20px; display: block; }
+#nsfw-btn:hover { color: var(--text); border-color: var(--line-strong); background: rgba(255, 255, 255, 0.08); }
+#nsfw-btn.active {
+  color: #c7d2fe;
+  border-color: rgba(139, 92, 246, 0.45);
+  background: rgba(139, 92, 246, 0.1);
+}
+#nsfw-btn.active:hover { color: #e9e2ff; border-color: rgba(139, 92, 246, 0.7); background: rgba(139, 92, 246, 0.16); }
+#nsfw-btn.revealing {
+  color: #ffd6dd;
+  border-color: rgba(244, 63, 94, 0.7);
+  background: rgba(244, 63, 94, 0.16);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.18);
+}
+#nsfw-btn.revealing:hover { color: #fff; border-color: rgba(244, 63, 94, 0.9); background: rgba(244, 63, 94, 0.24); }
+
 .manga-sub {
   display: block;
   margin-top: 3px;
@@ -2113,9 +2127,8 @@ video {
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
   #search-form { order: 3; flex: 1 0 100%; margin-left: 0; max-width: none; }
-  #home-btn, #list-btn, #manga-btn, #nsfw-btn, #auth-btn { padding: 8px 14px; }
+  #home-btn, #list-btn, #manga-btn, #auth-btn { padding: 8px 14px; }
   #manga-btn { margin-left: auto; }
-  #nsfw-btn { padding: 8px 12px; font-size: 11px; }
   #auth-btn { max-width: 120px; }
   .auth-card { padding: 16px; border-radius: 18px; }
   #comments-form input { max-width: none; }
@@ -2123,7 +2136,7 @@ video {
   #manga-form { padding: 10px; border-radius: 14px; }
   #manga-q { flex: 1 0 100%; }
   #manga-form select { flex: 1 1 140px; width: 100%; }
-  #manga-form button[type="submit"] { flex: 1 1 100%; }
+  #manga-form button[type="submit"] { flex: 1 1 auto; }
   .manga-chapters { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
 
   .reader-bar { padding: 8px 12px; gap: 8px 10px; }
