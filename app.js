@@ -4,8 +4,12 @@ const $ = (selector) => document.querySelector(selector);
 const API_BASE = String(window.ANIME_DESK_API || '').replace(/\/+$/, '');
 const apiUrl = (path) => `${API_BASE}${path}`;
 
+// Favoritos e "continuar assistindo" vivem no localStorage (public/library.js).
+const lib = window.AnimeDeskLibrary || null;
+
 const els = {
   hero: $('#hero'),
+  libraryRows: $('#library-rows'),
   genreBar: $('#genre-bar'),
   rows: $('#rows'),
   homeStatus: $('#home-status'),
@@ -74,6 +78,7 @@ const state = {
   pendingPlay: null,
   hls: null,
   currentPlay: null,
+  lastSaveAt: 0,
   audioPref: readAudioPref(),
 };
 
@@ -106,8 +111,12 @@ function showView(name) {
   els.browseView.classList.toggle('hidden', name !== 'browse');
   els.animeView.classList.toggle('hidden', name !== 'anime');
   syncGenreChips();
-  if (name === 'home') startHeroTimer();
-  else stopHeroTimer();
+  if (name === 'home') {
+    renderLibraryRows();
+    startHeroTimer();
+  } else {
+    stopHeroTimer();
+  }
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
@@ -152,6 +161,7 @@ async function loadHome() {
 
 function renderHome() {
   if (!state.home) return;
+  renderLibraryRows();
   renderGenreBar();
   renderHero();
   renderRows();
@@ -291,6 +301,9 @@ function renderRows() {
 }
 
 function posterCard(item, from = 'home') {
+  const slot = document.createElement('div');
+  slot.className = 'poster-slot';
+
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'poster';
@@ -311,7 +324,110 @@ function posterCard(item, from = 'home') {
     if (item.kind === 'episode') openEpisodeFromCard(item);
     else openAnime(item.id, from);
   });
+  slot.appendChild(card);
+
+  if (item.kind !== 'episode' && lib) slot.appendChild(favoriteButton(item));
+  return slot;
+}
+
+/* ---------- favoritos e continuar assistindo ---------- */
+
+function favoriteButton(item) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const sync = (on) => {
+    button.className = `fav-btn${on ? ' active' : ''}`;
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', on ? 'Remover dos favoritos' : 'Adicionar aos favoritos');
+    button.textContent = on ? '♥' : '♡';
+  };
+  sync(lib.isFavorite(item.id));
+
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const on = lib.toggleFavorite({
+      id: item.id,
+      title: item.title,
+      cover: item.cover,
+      year: item.year,
+      status: item.status,
+      audio: item.audio,
+    });
+    sync(on);
+    renderLibraryRows();
+  });
+  return button;
+}
+
+function buildLibraryRow(title, sub, nodes) {
+  const row = document.createElement('section');
+  row.className = 'row';
+
+  const head = document.createElement('div');
+  head.className = 'row-head';
+  head.innerHTML = `<h3>${escapeHtml(title)}${sub ? `<span class="row-sub">${escapeHtml(sub)}</span>` : ''}</h3>`;
+
+  const track = document.createElement('div');
+  track.className = 'track';
+  for (const node of nodes) track.appendChild(node);
+
+  row.append(head, track);
+  return row;
+}
+
+function continueCard(record) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'poster continue-card';
+
+  const pct = lib.progressPercent(record);
+  const sub = [
+    record.season ? `T${record.season}` : '',
+    record.number ? `Ep. ${record.number}` : '',
+    pct > 0 ? `${pct}%` : '',
+  ].filter(Boolean).join(' · ');
+
+  card.innerHTML = `
+    <div class="poster-img" style="background-image:url('${escapeHtml(record.cover || '')}')">
+      ${record.number ? `<span class="poster-score">EP ${escapeHtml(record.number)}</span>` : ''}
+      ${pct > 0 ? `<span class="continue-pct">${pct}%</span>` : ''}
+      <span class="poster-play" aria-hidden="true">▶</span>
+      ${pct > 0 ? `<span class="progress-bar"><span style="width:${pct}%"></span></span>` : ''}
+    </div>
+    <span class="poster-title">${escapeHtml(record.animeTitle || 'Anime')}</span>
+    <span class="poster-sub">${escapeHtml(sub || 'Continuar')}</span>`;
+
+  card.addEventListener('click', () => {
+    openAnime(record.animeId, 'home', {
+      episode: { id: record.episodeId, season: record.season, number: record.number },
+    });
+  });
   return card;
+}
+
+function renderLibraryRows() {
+  const host = els.libraryRows;
+  if (!host) return;
+  host.innerHTML = '';
+
+  if (lib) {
+    const progress = lib.getAllProgress().slice(0, 12);
+    if (progress.length) {
+      host.appendChild(buildLibraryRow('Continuar assistindo', '', progress.map(continueCard)));
+    }
+
+    const favorites = lib.getFavorites().slice(0, 20);
+    if (favorites.length) {
+      const label = favorites.length === 1 ? '1 anime' : `${favorites.length} animes`;
+      host.appendChild(buildLibraryRow(
+        'Meus favoritos',
+        label,
+        favorites.map((item) => posterCard(item, 'home')),
+      ));
+    }
+  }
+
+  host.classList.toggle('hidden', !host.children.length);
 }
 
 /* ---------- catálogo / busca (AnimeFire) ---------- */
@@ -444,6 +560,37 @@ function seasonsOf(detail) {
   return [...seen.values()].sort((a, b) => a.number - b.number);
 }
 
+function wireAnimeActions(detail) {
+  const favBtn = $('#fav-btn');
+  favBtn?.addEventListener('click', () => {
+    if (!lib) return;
+    const on = lib.toggleFavorite({
+      id: detail.id,
+      title: detail.title,
+      cover: detail.cover,
+      year: detail.year,
+      status: detail.status,
+      audio: detail.audio,
+    });
+    favBtn.classList.toggle('active', on);
+    favBtn.setAttribute('aria-pressed', String(on));
+    favBtn.textContent = on ? '♥ Nos favoritos' : '♡ Favoritar';
+    renderLibraryRows();
+  });
+
+  $('#resume-btn')?.addEventListener('click', () => {
+    if (!lib) return;
+    const rec = lib.getProgress(detail.id);
+    if (!rec) return;
+    const match = (detail.episodes || []).find((ep) => ep.id === rec.episodeId)
+      || (detail.episodes || []).find((ep) => ep.season === rec.season && ep.number === rec.number);
+    if (!match) return;
+    state.season = match.season ?? 1;
+    renderEpisodes();
+    playEpisode(match);
+  });
+}
+
 function renderAnime() {
   const detail = state.anime;
   if (!detail) return;
@@ -461,6 +608,13 @@ function renderAnime() {
     detail.episodes?.length ? `${detail.episodes.length} eps` : '',
   ].filter(Boolean).join(' · ');
 
+  const favorite = Boolean(lib && lib.isFavorite(detail.id));
+  const resume = lib ? lib.getProgress(detail.id) : null;
+  const resumePct = resume ? lib.progressPercent(resume) : 0;
+  const resumeLabel = resume
+    ? `Continuar EP ${resume.number}${resumePct > 0 ? ` · ${resumePct}%` : ''}`
+    : '';
+
   els.animeHead.classList.remove('hidden');
   els.animeHead.innerHTML = `
     <div class="anime-backdrop" style="background-image:url('${escapeHtml(detail.backdrop || detail.cover || '')}')"></div>
@@ -473,7 +627,13 @@ function renderAnime() {
         ${(detail.genres || []).map((genre) => `<span class="chip">${escapeHtml(genre)}</span>`).join('')}
       </div>
       <p class="anime-desc">${escapeHtml(detail.synopsis || '')}</p>
+      <div class="anime-actions">
+        <button id="fav-btn" type="button" class="ghost fav-toggle${favorite ? ' active' : ''}" aria-pressed="${favorite}">${favorite ? '♥ Nos favoritos' : '♡ Favoritar'}</button>
+        ${resume ? `<button id="resume-btn" type="button" class="primary">${escapeHtml(resumeLabel)}</button>` : ''}
+      </div>
     </div>`;
+
+  wireAnimeActions(detail);
 
   const seasons = seasonsOf(detail);
   if (state.season === null || !seasons.some((season) => season.number === state.season)) {
@@ -528,16 +688,25 @@ function renderEpisodes() {
     return;
   }
 
+  const progress = lib ? lib.getProgress(detail.id) : null;
+
   for (const ep of eps) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'ep-card';
+
+    let watched = 0;
+    if (progress && progress.episodeId === ep.id && progress.currentTime > 0) {
+      watched = lib.progressPercent(progress);
+    }
+
     card.innerHTML = `
       <span class="ep-thumb" style="background-image:url('${escapeHtml(ep.still || detail.cover || '')}')">
         <span class="ep-play">▶</span>
+        ${watched > 0 ? `<span class="progress-bar"><span style="width:${watched}%"></span></span>` : ''}
       </span>
       <span class="ep-body">
-        <span class="ep-label">Ep. ${ep.number}</span>
+        <span class="ep-label">Ep. ${ep.number}${watched > 0 ? ` · ${watched}%` : ''}</span>
         ${ep.title ? `<span class="ep-title">${escapeHtml(ep.title)}</span>` : ''}
       </span>`;
     card.addEventListener('click', () => playEpisode(ep));
@@ -557,6 +726,70 @@ async function openEpisodeFromCard(item) {
 }
 
 /* ---------- player HLS ---------- */
+
+function currentProgressEntry() {
+  const play = state.currentPlay;
+  if (!play || !play.episode) return null;
+  const ep = play.episode;
+  const anime = ep.anime || {};
+  const animeId = anime.id || state.anime?.id || '';
+  if (!animeId) return null;
+
+  const duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
+  return {
+    animeId,
+    animeTitle: anime.title || state.anime?.title || '',
+    cover: anime.cover || state.anime?.cover || '',
+    episodeId: ep.id,
+    season: ep.season ?? 1,
+    number: ep.number ?? 0,
+    episodeTitle: ep.title || '',
+    audio: play.audio,
+    currentTime: Number(els.video.currentTime) || 0,
+    duration,
+  };
+}
+
+function persistProgress({ force = false } = {}) {
+  if (!lib || !state.currentPlay) return;
+  if (els.video.ended) return;
+  if (!force && Date.now() - state.lastSaveAt < 4000) return;
+
+  const entry = currentProgressEntry();
+  if (!entry) return;
+  if (entry.duration > 0 && entry.currentTime >= entry.duration - 2) return;
+  if (entry.currentTime <= 0 && !force) return;
+
+  state.lastSaveAt = Date.now();
+  lib.saveProgress(entry);
+}
+
+function resumeSecondsFor(data) {
+  if (!lib) return 0;
+  const animeId = data.anime?.id || state.anime?.id || '';
+  const rec = lib.getProgress(animeId);
+  if (!rec || rec.episodeId !== data.id) return 0;
+  return lib.resumeTime(rec);
+}
+
+function applyResume(seconds) {
+  if (!seconds) return;
+  const seek = () => {
+    try {
+      els.video.currentTime = seconds;
+    } catch {
+      /* seek indisponível */
+    }
+  };
+  if (els.video.readyState >= 1) seek();
+  else els.video.addEventListener('loadedmetadata', seek, { once: true });
+
+  const label = `Retomando de ${lib.formatClock(seconds)}`;
+  els.playerStatus.textContent = label;
+  setTimeout(() => {
+    if (els.playerStatus.textContent === label) els.playerStatus.textContent = '';
+  }, 5000);
+}
 
 function destroyHls() {
   if (!state.hls) return;
@@ -580,6 +813,7 @@ function hideBuffer() {
 }
 
 function playEpisode(ep) {
+  persistProgress({ force: true });
   els.player.classList.remove('hidden');
   document.body.classList.add('locked');
   els.playerTitle.textContent = `EP ${ep.number} · ${ep.title || 'Episódio'}`;
@@ -597,6 +831,7 @@ function playEpisode(ep) {
 }
 
 async function startAfPlay(ep) {
+  persistProgress({ force: true });
   destroyHls();
   hideBuffer();
   els.files.innerHTML = '';
@@ -623,7 +858,11 @@ async function startAfPlay(ep) {
       return;
     }
 
-    const preferred = online.find((stream) => stream.audio === state.audioPref)
+    const saved = lib
+      ? lib.getAllProgress().find((rec) => rec.episodeId === data.id)?.audio || ''
+      : '';
+    const preferred = online.find((stream) => stream.audio === saved)
+      || online.find((stream) => stream.audio === state.audioPref)
       || online.find((stream) => stream.audio === 'dublado')
       || online[0];
     startStream(data, preferred.audio);
@@ -638,6 +877,8 @@ function startStream(data, audio) {
   const stream = online.find((entry) => entry.audio === audio) || online[0];
   if (!stream) return;
 
+  persistProgress({ force: true });
+  state.currentPlay = null;
   destroyHls();
   hideBuffer();
   els.video.pause();
@@ -704,6 +945,7 @@ function startStream(data, audio) {
           return `<option value="${index}">${label}</option>`;
         })
         .join('');
+      applyResume(resumeSecondsFor(data));
       els.video.play().catch(() => {});
     });
 
@@ -725,6 +967,7 @@ function startStream(data, audio) {
 
   if (els.video.canPlayType('application/vnd.apple.mpegurl')) {
     els.video.src = src;
+    applyResume(resumeSecondsFor(data));
     els.video.play().catch(() => {});
     return;
   }
@@ -734,6 +977,7 @@ function startStream(data, audio) {
 }
 
 function closePlayer() {
+  persistProgress({ force: true });
   destroyHls();
   state.currentPlay = null;
   hideBuffer();
@@ -742,6 +986,8 @@ function closePlayer() {
   els.video.load();
   els.player.classList.add('hidden');
   document.body.classList.remove('locked');
+  renderLibraryRows();
+  if (state.anime && !els.animeView.classList.contains('hidden')) renderAnime();
 }
 
 /* ---------- eventos ---------- */
@@ -805,6 +1051,52 @@ els.video.addEventListener('error', () => {
   if (state.hls) return; // hls.js trata os erros do HLS
   hideBuffer();
   els.playerStatus.textContent = 'Não foi possível tocar este stream.';
+});
+
+els.video.addEventListener('timeupdate', () => {
+  persistProgress();
+});
+
+els.video.addEventListener('pause', () => {
+  persistProgress({ force: true });
+});
+
+els.video.addEventListener('ended', () => {
+  const play = state.currentPlay;
+  if (!play || !play.episode || !lib) return;
+  const ep = play.episode;
+  const anime = ep.anime || {};
+  const animeId = anime.id || state.anime?.id || '';
+  if (!animeId) return;
+
+  const next = ep.nextEpisode;
+  if (next) {
+    lib.saveProgress({
+      animeId,
+      animeTitle: anime.title || state.anime?.title || '',
+      cover: anime.cover || state.anime?.cover || '',
+      episodeId: next.id,
+      season: next.season ?? ep.season ?? 1,
+      number: next.number ?? 0,
+      episodeTitle: next.title || '',
+      audio: play.audio,
+      currentTime: 0,
+      duration: 0,
+    });
+  } else {
+    lib.clearProgress(animeId);
+  }
+
+  renderLibraryRows();
+  if (state.anime?.id === animeId) renderAnime();
+});
+
+window.addEventListener('pagehide', () => {
+  persistProgress({ force: true });
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') persistProgress({ force: true });
 });
 
 loadHome();
