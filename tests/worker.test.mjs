@@ -151,6 +151,39 @@ beforeEach(() => {
       return jsonResponse({ error: 'not found' }, 404);
     }
 
+    // ----- Manga Livre (mangás) -----
+    if (url.startsWith('https://mangalivre.blog/wp-json/wp/v2/manga?per_page=100&page=1')) {
+      return new Response(JSON.stringify([
+        {
+          id: 1, slug: 'blue-lock', date: '2026-10-07T12:25:59', featured_media: 11,
+          title: { rendered: 'Blue Lock' }, class_list: ['manga', 'genre-acao'],
+        },
+        {
+          id: 2, slug: 'obra-adulta', date: '2026-12-01T00:00:00', featured_media: 0,
+          title: { rendered: 'Obra Adulta' }, class_list: ['manga', 'genre-hentai'],
+        },
+      ]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'x-wp-totalpages': '1', 'x-wp-total': '2' },
+      });
+    }
+    if (url.startsWith('https://mangalivre.blog/wp-json/wp/v2/media?')) {
+      return jsonResponse([{ id: 11, source_url: 'https://mangalivre.blog/cover.webp' }]);
+    }
+    if (url === 'https://mangalivre.blog/manga/blue-lock/') {
+      return new Response(
+        '<html><body><div data-manga-id="1"></div>' +
+        '<h1 class="manga-title">Blue Lock</h1>' +
+        '<img src="https://mangalivre.blog/cover.webp" class="manga-cover-image">' +
+        '<span class="meta-label">Status:</span><span class="meta-value">Em Andamento</span>' +
+        '<ul><li class="chapter-item">' +
+        '<a href="https://mangalivre.blog/capitulo/blue-capitulo-1/" class="chapter-link">' +
+        '<span class="chapter-number"> Capítulo 1 </span></a>' +
+        '<span class="chapter-date">há 2 dias</span></li></ul></body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html' } },
+      );
+    }
+
     return jsonResponse({}, 404);
   };
 });
@@ -345,4 +378,26 @@ test('GET /api/manga/chapter devolve páginas, vizinhos e valida id', async () =
   assert.equal(body.work.title, 'Mangá Teste');
   assert.equal(body.next.id, '22222222-2222-4222-8222-222222222222');
   assert.equal(body.prev, null);
+});
+
+test('GET /api/manga?host=mangalivre usa o host Manga Livre e prefixa ids com ml:', async () => {
+  const bad = await worker.fetch(req('/api/manga?host=desconhecido'));
+  assert.equal(bad.status, 400);
+
+  const res = await worker.fetch(req('/api/manga?host=mangalivre&nsfw=0&page=1'));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.host, 'mangalivre');
+  assert.equal(body.total, 1);
+  assert.equal(body.results[0].slug, 'ml:blue-lock');
+  assert.equal(body.results[0].id, 'ml:1');
+  assert.equal(body.results[0].cover, 'https://mangalivre.blog/cover.webp');
+
+  const workRes = await worker.fetch(req('/api/manga/work/ml:blue-lock'));
+  assert.equal(workRes.status, 200);
+  const work = await workRes.json();
+  assert.equal(work.id, 'ml:1');
+  assert.equal(work.slug, 'ml:blue-lock');
+  assert.equal(work.status, 'RELEASING');
+  assert.equal(work.chapters[0].id, 'ml:blue-capitulo-1');
 });

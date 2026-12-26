@@ -11,7 +11,7 @@
     "dev": "node --watch server.js",
     "pages": "node scripts/build-pages.mjs",
     "decades": "node scripts/build-decades.mjs",
-    "check": "node --check server.js && node --check src/animefire.js && node --check src/nexus.js && node --check src/comments.js && node --check src/accounts.js && node --check shared/animefire-core.js && node --check shared/nexus-core.js && node --check shared/comments.js && node --check shared/accounts.js && node --check shared/decades.js && node --check shared/decades-data.js && node --check worker/worker.js && node --check scripts/build-pages.mjs && node --check scripts/build-decades.mjs && node --check public/app.js && node --check public/library.js",
+    "check": "node --check server.js && node --check src/animefire.js && node --check src/nexus.js && node --check src/mangalivre.js && node --check src/comments.js && node --check src/accounts.js && node --check shared/animefire-core.js && node --check shared/nexus-core.js && node --check shared/mangalivre-core.js && node --check shared/comments.js && node --check shared/accounts.js && node --check shared/decades.js && node --check shared/decades-data.js && node --check worker/worker.js && node --check scripts/build-pages.mjs && node --check scripts/build-decades.mjs && node --check public/app.js && node --check public/library.js",
     "test": "node --test tests/"
   },
   "dependencies": {

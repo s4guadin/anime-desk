@@ -4,11 +4,12 @@ Catálogo e player de anime no estilo de site de streaming, com um provedor só:
 o **AnimeFire** (`animefire.one`). Home com destaques e fileiras, busca com
 filtros, página do anime com temporadas e episódios organizados, player HLS no
 navegador, favoritos e "continuar assistindo" (salvos no próprio navegador) e
-comentários por anime. Tem também a aba **Mangás**, alimentada pelo catálogo
-público do **Nexus** (`nexusmangas.com`): busca, filtros, ficha da obra e
-leitor de capítulos (páginas webp em leitura vertical, ou texto em novels), com
-um botão de **olho NSFW** ao lado do **Buscar** (ativo por padrão) que esconde
-as obras adultas — desligado, elas aparecem. E o **Perfil** (nome + senha):
+comentários por anime. Tem também a aba **Mangás**, com dois hosts: o catálogo
+público do **Nexus** (`nexusmangas.com`) e o **Manga Livre**
+(`mangalivre.blog`) — busca, filtros, ficha da obra e leitor de capítulos
+(páginas webp em leitura vertical, ou texto em novels), com um botão de **olho
+NSFW** ao lado do **Buscar** (ativo por padrão) que esconde as obras adultas —
+desligado, elas aparecem. E o **Perfil** (nome + senha):
 cria perfil, entra, mantém a
 sessão salva no navegador e, se a senha for perdida, manda a pessoa para o
 Discord do site.
@@ -31,6 +32,9 @@ Discord do site.
 - `shared/nexus-core.js`: provedor de mangás (PostgREST do Supabase do Nexus +
   edge function `read-chapter`), compartilhado entre o Node (`src/nexus.js`) e o
   Worker (`worker/worker.js`)
+- `shared/mangalivre-core.js`: host de mangás Manga Livre (REST do WordPress +
+  HTML da ficha/capítulo de `mangalivre.blog`), compartilhado entre o Node
+  (`src/mangalivre.js`) e o Worker (`worker/worker.js`)
 - `shared/accounts.js`: regras de conta (nome, senha, PBKDF2-SHA256, token de
   sessão), usadas pelo Node (`src/accounts.js`, `data/accounts.json`) e pelo
   Worker (KV `ACCOUNTS`; sem ele, cai no KV `COMMENTS`)
@@ -56,6 +60,7 @@ Variáveis de ambiente:
 | `NEXUS_SUPABASE`| `https://supabase.nexusmangas.com` | Base do Supabase do Nexus (mangás) |
 | `NEXUS_ASSETS`  | `https://assets.nexusmangas.com`   | CDN de capas e páginas de mangá |
 | `NEXUS_ANON_KEY`| chave anônima pública do Nexus     | Enviada no `apikey`/`Authorization` |
+| `MANGALIVRE_SITE` | `https://mangalivre.blog`        | Base do site do host Manga Livre (mangás) |
 | `ANIME_DESK_DISCORD` | vazio no local        | Convite do Discord do site; vira `window.ANIME_DESK_DISCORD` no build de Pages (usado no "Esqueci minha senha") |
 
 ## Background
@@ -137,12 +142,56 @@ Tudo mora no `localStorage` do navegador (`public/library.js`, exposto como
 
 ## Mangás
 
-Aba **Mangás** (botão no topo, entre a busca e **♥ Minha lista**). Os dados vêm
-do catálogo público do Nexus via Supabase (`/rest/v1/works`, `/chapters`,
-`/genres`, `/themes`, `/formats`, RPC `get_chapter_counts_by_work`) e do leitor
-da edge function `read-chapter` — sempre do lado do servidor (Node/Worker), com
-cache em memória de 5 minutos. Capas e páginas ficam em
-`https://assets.nexusmangas.com`.
+Aba **Mangás** (botão no topo, entre a busca e **♥ Minha lista**). Há **dois
+hosts** no seletor **Host**, no começo da barra de filtros: **Nexus** (padrão)
+e **Manga Livre**; a escolha fica em `localStorage["anime-desk-manga-host"]`.
+Os dados vêm do catálogo público do Nexus via Supabase (`/rest/v1/works`,
+`/chapters`, `/genres`, `/themes`, `/formats`, RPC
+`get_chapter_counts_by_work`) e do leitor da edge function `read-chapter` — ou
+do site do Manga Livre — sempre do lado do servidor (Node/Worker), com cache em
+memória de 5 minutos. Capas e páginas ficam em
+`https://assets.nexusmangas.com` (Nexus) ou no próprio `mangalivre.blog` /
+CDN dele (Manga Livre).
+
+### Host Manga Livre (`mangalivre.blog`)
+
+- **Catálogo**: `GET /api/manga?host=mangalivre` lê a REST pública do WordPress
+  (`/wp-json/wp/v2/manga`, páginas de 100 em paralelo, cacheadas por 5 min) e
+  aplica busca por título, gênero, tipo, ordenação (`Mais recentes`/`Título
+  A-Z`) e página em cima do catálogo em cache — total e páginas ficam exatos
+  já com o filtro NSFW. Capas vêm de `/wp-json/wp/v2/media?include=…` (obras sem
+  `featured_media` usam a imagem `no-cover.jpg` do site).
+- **Gêneros**: os nomes saem dos termos `genre-*` do WordPress (os 50 mais
+  frequentes no seletor; os demais continuam aceitos por nome/slug na query).
+  O seletor de gênero/tipo/status é limpo ao trocar de host.
+- **Ficha** (`work`): `GET /manga/{slug}/` do site — título, capa, sinopse
+  (`synopsis-content`), status (`Em Andamento` → `RELEASING`, `Concluído` →
+  `COMPLETED`, `Hiato`/`Cancelado`), tags (`manga-tag`, sem as numéricas) e a
+  lista completa de capítulos (`chapter-link` + `chapter-number`, com o
+  `Capítulo N: Título` separado em número e título; a data relativa vira o
+  subtítulo quando não há título).
+- **Leitor** (`chapter`): `GET /capitulo/{slug}/` do site — páginas são as
+  `img.chapter-image` na ordem (respeitando `data-src` quando o `src` é
+  placeholder), a lista de capítulos sai da barra lateral
+  (`reader-sidebar__popup-item`) e os vizinhos do `var NAV = {prev,next}`.
+  O id do capítulo é o slug do site (pode fugir do padrão
+  `…-capitulo-N`, ex.: `gachiakuta-nivel`).
+- **Ids**: tudo do Manga Livre carrega o prefixo `ml:` — obra `ml:<id>`,
+  slug `ml:<slug>`, capítulo `ml:<slug-do-capitulo>`. O roteador decide o host
+  pelo prefixo em `/api/manga/work/:ref` e `/api/manga/chapter/:id`; no
+  catálogo o host vem em `?host=mangalivre`.
+- **Limites conhecidos**: o catálogo público do WordPress não traz status por
+  obra nem quantidade de capítulos, então o filtro de **status** é ignorado e
+  os cartões não mostram contagem de capítulos (o status aparece na ficha);
+  `Melhor avaliados` cai em `Mais recentes`; tipo diferente de `Mangá` devolve
+  vazio (o site só publica `MANGA`).
+- **NSFW**: obras com tag `hentai`, `adulto`, `loli`, `pornhwa`,
+  `sexual-violence`, `erotico`, `erotica` ou `pornografico` são marcadas
+  `nsfw: true` e filtradas no servidor quando `nsfw=0` (padrão do olho ativo).
+- Página do capítulo bloqueada não existe nesse host (`access.allowed` é
+  sempre `true`).
+
+### Host Nexus (padrão)
 
 - **Catálogo**: busca por título, título alternativo, autor ou artista (`q`) +
   seletores de **gênero** (30), **tipo** (`Mangá`, `Manhwa`, `Manhua`,
@@ -152,6 +201,11 @@ cache em memória de 5 minutos. Capas e páginas ficam em
   A busca com gênero usa `work_genres!inner` e o total vem do `Content-Range`
   (`Prefer: count=exact`). Cartões mostram capa, título, ano, status, tipo e
   quantidade de capítulos (RPC `get_chapter_counts_by_work`).
+- O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
+  (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
+
+### Continuar lendo, ficha e leitor (comum aos hosts)
+
 - **Continuar lendo**: fileira no topo da aba com as obras abertas no leitor
   (um registro por obra), capa, `Cap. N · pág. X` (quando já passou da primeira
   página) e **✕** para remover; clicar reabre o último capítulo **na página e na
@@ -182,8 +236,6 @@ cache em memória de 5 minutos. Capas e páginas ficam em
   página salva e rola até exatamente aquele ponto; trocar de capítulo começa do
   topo. Ao abrir um capítulo, o progresso é salvo e a ficha passa a mostrar
   **Continuar cap. N**.
-- O capítulo abre por UUID (`GET /api/manga/chapter/:id`); página bloqueada
-  (`access.allowed: false`) vira 403 com `{ error: 'capítulo bloqueado' }`.
 
 ## NSFW (ativar/desativar)
 
@@ -199,8 +251,10 @@ visível).
 
 - **Ativo (padrão)**: o catálogo chama `GET /api/manga?...&nsfw=0` e o servidor
   filtra no Nexus por `content_ratings=not.ov.{ADULT,EROTICA,SEXUAL_VIOLENCE}`
-  (o gênero **Hentai** também some do seletor), com total e paginação já sem
-  essas obras. Se a obra adulta estiver aberta, a ficha vira um aviso com o
+  (o gênero **Hentai** também some do seletor) e, no Manga Livre, pelas tags
+  adultas (`hentai`, `adulto`, `loli`, `pornhwa`, `sexual-violence` e
+  variantes), com total e paginação já sem essas obras. Se a obra adulta
+  estiver aberta, a ficha vira um aviso com o
   botão **Desativar NSFW e ver**; o leitor não abre; obras adultas em
   **Continuar lendo** ficam ocultas (o selo `nsfw` é guardado no
   favorito/progresso).
@@ -208,12 +262,14 @@ visível).
   no cartão (e em **Continuar lendo**) e o chip **18+ NSFW** na ficha.
 - **O que conta como NSFW**: obra do Nexus cujo `content_rating` ou
   `content_ratings` traga `ADULT`, `EROTICA` ou `SEXUAL_VIOLENCE`, ou que tenha
-  o gênero `Hentai`. `GORE` e `SUGGESTIVE` continuam visíveis. O JSON do
-  cartão, da ficha e do leitor trazem `nsfw: true/false`.
+  o gênero `Hentai`; obra do Manga Livre com tag adulta (`hentai`, `adulto`,
+  `loli`, `pornhwa`, `sexual-violence`, `erotico`, `erotica`, `pornografico`).
+  `GORE` e `SUGGESTIVE` (e `ecchi` no Manga Livre) continuam visíveis. O JSON
+  do cartão, da ficha e do leitor trazem `nsfw: true/false`.
 - **Parâmetro `nsfw` na API**: ausente/`1` mostra tudo; `0`/`false`/`off`/`no`
   oculta o conteúdo adulto. O cache do provedor separa os dois modos.
 - Os animes do AnimeFire não trazem classificação adulta na API; o interruptor
-  vale para o catálogo de mangás do Nexus.
+  vale para os dois hosts de mangás.
 
 ## Perfil (nome + senha)
 
@@ -329,9 +385,9 @@ GET /api/animefire/hls/:episodeId/:audio?u=<url>    variante (.m3u8) ou segmento
 | `GET /api/animefire/hls/:episodeId/:audio` | proxy HLS (master; `?u=` para variante/segmento) |
 | `GET /api/comments/:animeId` | comentários do anime (mais recente primeiro) |
 | `POST /api/comments/:animeId` | envia comentário: JSON `{ name, text }` |
-| `GET /api/manga?q=&genre=&type=&status=&sort=&page=1&nsfw=1` | catálogo de mangás (Nexus), 30 por página; `nsfw=0` oculta obras adultas |
-| `GET /api/manga/work/:slug` | ficha do mangá (slug ou UUID) + capítulos |
-| `GET /api/manga/chapter/:chapterId` | páginas do capítulo, vizinhos e lista da obra |
+| `GET /api/manga?host=nexus|mangalivre&q=&genre=&type=&status=&sort=&page=1&nsfw=1` | catálogo de mangás (host padrão `nexus`), 30 por página; `nsfw=0` oculta obras adultas |
+| `GET /api/manga/work/:slug` | ficha do mangá + capítulos (Nexus: slug/UUID; Manga Livre: `ml:<slug>`) |
+| `GET /api/manga/chapter/:chapterId` | páginas do capítulo, vizinhos e lista da obra (Nexus: UUID; Manga Livre: `ml:<slug>`) |
 | `POST /api/auth/register` | cria perfil: JSON `{ name, password }` → `{ token, profile }` (201) |
 | `POST /api/auth/login` | entra: JSON `{ name, password }` → `{ token, profile }` |
 | `GET /api/auth/me` | perfil da sessão (`Authorization: Bearer <token>`) |
@@ -346,6 +402,7 @@ anime-desk/
 ├─ shared/
 │  ├─ animefire-core.js    # provedor + normalização + regras do proxy HLS
 │  ├─ nexus-core.js        # provedor de mangás (PostgREST + read-chapter)
+│  ├─ mangalivre-core.js   # host Manga Livre (REST do WordPress + HTML ficha/capítulo)
 │  ├─ accounts.js          # regras de perfil (nome, senha PBKDF2, sessão)
 │  ├─ comments.js          # validação/limpeza de comentários + hash de IP
 │  ├─ decades.js           # seleção pura das fileiras por década
@@ -353,6 +410,7 @@ anime-desk/
 ├─ src/
 │  ├─ animefire.js         # invólucro Node do núcleo (node:stream)
 │  ├─ nexus.js             # instância Node do provedor de mangás
+│  ├─ mangalivre.js        # instância Node do host Manga Livre
 │  ├─ accounts.js          # contas locais (data/accounts.json)
 │  └─ comments.js          # store local de comentários (data/comments.json)
 ├─ worker/
@@ -374,6 +432,7 @@ anime-desk/
 │  ├─ comments.test.mjs    # validação, Worker+KV e store local de comentários
 │  ├─ decades.test.mjs     # seleção por década + coerência do dataset
 │  ├─ nexus.test.mjs       # provedor de mangás (list/work/chapter, filtro NSFW, fetch stub)
+│  ├─ mangalivre.test.mjs  # host Manga Livre (parsers HTML, list/work/chapter, prefixo ml:, fetch stub)
 │  ├─ accounts.test.mjs    # contas: regras, PBKDF2, Worker+KV e store local
 │  └─ library.test.mjs     # favoritos/progresso de anime e mangá em localStorage (vm)
 └─ deploy/
@@ -386,7 +445,7 @@ anime-desk/
 
 ```bash
 npm run check    # node --check em todos os arquivos JS
-npm test         # node --test tests/  (82 testes, sem dependências)
+npm test         # node --test tests/  (94 testes, sem dependências)
 npm run decades  # regenera shared/decades-data.js (varre ~117 páginas)
 ```
 

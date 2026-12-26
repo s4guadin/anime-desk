@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as animefire from './src/animefire.js';
 import * as manga from './src/nexus.js';
+import * as mangalivre from './src/mangalivre.js';
 import { createCommentStore } from './src/comments.js';
 import { createAccountStore } from './src/accounts.js';
 
@@ -89,10 +90,19 @@ app.get('/api/animefire/hls/:episodeId/:audio', async (req, res) => {
   }
 });
 
-/** Mangás (Nexus): catálogo com busca/filtros e paginação. */
+/** Hosts de mangá: `host` na query (padrão nexus). */
+const MANGA_HOSTS = { nexus: manga, mangalivre };
+function mangaHost(value) {
+  const key = String(value || 'nexus').trim().toLowerCase();
+  return Object.hasOwn(MANGA_HOSTS, key) ? key : '';
+}
+
+/** Mangás: catálogo com busca/filtros e paginação (host=nexus|mangalivre). */
 app.get('/api/manga', async (req, res) => {
+  const hostKey = mangaHost(req.query.host);
+  if (!hostKey) return res.status(400).json({ error: 'host inválido' });
   try {
-    res.json(await manga.list({
+    res.json(await MANGA_HOSTS[hostKey].list({
       q: String(req.query.q || ''),
       genre: String(req.query.genre || ''),
       type: String(req.query.type || ''),
@@ -106,13 +116,16 @@ app.get('/api/manga', async (req, res) => {
   }
 });
 
-/** Ficha do mangá (slug ou id) + capítulos. */
+/** Ficha do mangá (slug ou id; `ml:` = Manga Livre) + capítulos. */
 app.get('/api/manga/work/:ref', async (req, res) => {
   const ref = req.params.ref;
-  if (!manga.safeWorkRef(ref)) return res.status(400).json({ error: 'slug inválido' });
+  const ml = mangalivre.isMlRef(ref);
+  const provider = ml ? mangalivre : manga;
+  const target = ml ? mangalivre.stripMlPrefix(ref) : ref;
+  if (!provider.safeWorkRef(target)) return res.status(400).json({ error: 'slug inválido' });
 
   try {
-    const data = await manga.work(ref);
+    const data = await provider.work(target);
     if (!data) return res.status(404).json({ error: 'mangá não encontrado' });
     res.json(data);
   } catch (err) {
@@ -120,13 +133,16 @@ app.get('/api/manga/work/:ref', async (req, res) => {
   }
 });
 
-/** Capítulo (UUID): páginas, vizinhos e lista da obra. */
+/** Capítulo (UUID do Nexus ou `ml:<slug>`): páginas, vizinhos e lista da obra. */
 app.get('/api/manga/chapter/:id', async (req, res) => {
   const id = req.params.id;
-  if (!manga.safeChapterId(id)) return res.status(400).json({ error: 'id inválido' });
+  const ml = mangalivre.isMlRef(id);
+  const provider = ml ? mangalivre : manga;
+  const target = ml ? mangalivre.stripMlPrefix(id) : id;
+  if (!provider.safeChapterId(target)) return res.status(400).json({ error: 'id inválido' });
 
   try {
-    const data = await manga.chapter(id);
+    const data = await provider.chapter(target);
     if (!data) return res.status(404).json({ error: 'capítulo não encontrado' });
     if (!data.access.allowed) {
       return res.status(403).json({ error: 'capítulo bloqueado', reason: data.access.reason });

@@ -12,9 +12,9 @@
  *   GET /api/animefire/hls/:episodeId/:audio        (master; ?u= para variante/segmento)
  *   GET /api/comments/:animeId                      (comentários do anime)
  *   POST /api/comments/:animeId                     (corpo JSON: { name, text })
- *   GET /api/manga?q=&genre=&type=&status=&sort=&page=&nsfw=   catálogo de mangás (nsfw=0 oculta 18+)
- *   GET /api/manga/work/:slug                       ficha + capítulos
- *   GET /api/manga/chapter/:chapterId               páginas do capítulo
+ *   GET /api/manga?q=&genre=&type=&status=&sort=&page=&nsfw=&host=  catálogo de mangás (host=nexus|mangalivre; nsfw=0 oculta 18+)
+ *   GET /api/manga/work/:slug                       ficha + capítulos (ml:<slug> = Manga Livre)
+ *   GET /api/manga/chapter/:chapterId               páginas do capítulo (ml:<slug> = Manga Livre)
  *   POST /api/auth/register                         cria perfil: JSON { name, password }
  *   POST /api/auth/login                            entra: JSON { name, password } -> { token, profile }
  *   GET /api/auth/me                                perfil da sessão (Authorization: Bearer <token>)
@@ -44,6 +44,11 @@ import {
 } from '../shared/comments.js';
 import { createNexus } from '../shared/nexus-core.js';
 import {
+  createMangaLivre,
+  isMlRef,
+  stripMlPrefix,
+} from '../shared/mangalivre-core.js';
+import {
   AUTH_MAX_ATTEMPTS,
   AUTH_WINDOW_MS,
   SESSION_TTL_MS,
@@ -60,6 +65,8 @@ import {
 
 const provider = createAnimefire();
 const manga = createNexus();
+const mangalivre = createMangaLivre();
+const MANGA_HOSTS = { nexus: manga, mangalivre };
 
 const COMMENT_KEY = (animeId) => `comments:${animeId}`;
 const RATE_KEY = (hash) => `rate:${hash}`;
@@ -422,8 +429,11 @@ async function route(request, env = {}) {
   }
 
   if (p === '/api/manga') {
+    const hostKey = String(url.searchParams.get('host') || 'nexus').trim().toLowerCase();
+    const hostProvider = Object.hasOwn(MANGA_HOSTS, hostKey) ? MANGA_HOSTS[hostKey] : null;
+    if (!hostProvider) return jsonResponse(request, { error: 'host inválido' }, 400);
     try {
-      return jsonResponse(request, await manga.list({
+      return jsonResponse(request, await hostProvider.list({
         q: url.searchParams.get('q') || '',
         genre: url.searchParams.get('genre') || '',
         type: url.searchParams.get('type') || '',
@@ -444,9 +454,12 @@ async function route(request, env = {}) {
     } catch {
       return jsonResponse(request, { error: 'slug inválido' }, 400);
     }
-    if (!manga.safeWorkRef(ref)) return jsonResponse(request, { error: 'slug inválido' }, 400);
+    const ml = isMlRef(ref);
+    const hostProvider = ml ? mangalivre : manga;
+    const target = ml ? stripMlPrefix(ref) : ref;
+    if (!hostProvider.safeWorkRef(target)) return jsonResponse(request, { error: 'slug inválido' }, 400);
     try {
-      const data = await manga.work(ref);
+      const data = await hostProvider.work(target);
       if (!data) return jsonResponse(request, { error: 'mangá não encontrado' }, 404);
       return jsonResponse(request, data);
     } catch (err) {
@@ -461,9 +474,12 @@ async function route(request, env = {}) {
     } catch {
       return jsonResponse(request, { error: 'id inválido' }, 400);
     }
-    if (!manga.safeChapterId(id)) return jsonResponse(request, { error: 'id inválido' }, 400);
+    const ml = isMlRef(id);
+    const hostProvider = ml ? mangalivre : manga;
+    const target = ml ? stripMlPrefix(id) : id;
+    if (!hostProvider.safeChapterId(target)) return jsonResponse(request, { error: 'id inválido' }, 400);
     try {
-      const data = await manga.chapter(id);
+      const data = await hostProvider.chapter(target);
       if (!data) return jsonResponse(request, { error: 'capítulo não encontrado' }, 404);
       if (!data.access.allowed) {
         return jsonResponse(request, { error: 'capítulo bloqueado', reason: data.access.reason }, 403);

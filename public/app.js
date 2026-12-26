@@ -63,6 +63,7 @@ const els = {
   mangaContinueCount: $('#manga-continue-count'),
   mangaForm: $('#manga-form'),
   mangaQ: $('#manga-q'),
+  mangaHost: $('#manga-host'),
   mangaGenre: $('#manga-genre'),
   mangaType: $('#manga-type'),
   mangaStatus: $('#manga-status'),
@@ -140,6 +141,25 @@ function saveNsfwPref(on) {
   }
 }
 
+// Host de mangás (nexus | mangalivre), lembrado entre visitas.
+const MANGA_HOSTS = ['nexus', 'mangalivre'];
+const MANGA_HOST_PREF = 'anime-desk-manga-host';
+function readMangaHostPref() {
+  try {
+    const raw = localStorage.getItem(MANGA_HOST_PREF);
+    return MANGA_HOSTS.includes(raw) ? raw : 'nexus';
+  } catch {
+    return 'nexus';
+  }
+}
+function saveMangaHostPref(host) {
+  try {
+    localStorage.setItem(MANGA_HOST_PREF, MANGA_HOSTS.includes(host) ? host : 'nexus');
+  } catch {
+    /* storage indisponível */
+  }
+}
+
 function readAudioPref() {
   try {
     return localStorage.getItem(AUDIO_PREF) || '';
@@ -173,7 +193,7 @@ const state = {
   comments: [],
   commentsAnimeId: null,
   auth: { token: '', profile: null, mode: 'login', busy: false },
-  manga: { q: '', genre: '', type: '', status: '', sort: 'recent', page: 1, pages: 0, total: 0, loaded: false },
+  manga: { host: readMangaHostPref(), q: '', genre: '', type: '', status: '', sort: 'recent', page: 1, pages: 0, total: 0, loaded: false },
   mangaGenres: [],
   mangaWork: null,
   mangaReturn: 'manga',
@@ -1509,8 +1529,9 @@ function renderMangaContinue() {
   }
 }
 
-function openManga({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1 } = {}) {
+function openManga({ q = '', genre = '', type = '', status = '', sort = 'recent', page = 1, host = state.manga.host || 'nexus' } = {}) {
   state.mangaScrollY = 0;
+  state.manga.host = MANGA_HOSTS.includes(host) ? host : 'nexus';
   state.manga.q = q;
   state.manga.genre = genre;
   state.manga.type = type;
@@ -1518,6 +1539,7 @@ function openManga({ q = '', genre = '', type = '', status = '', sort = 'recent'
   state.manga.sort = sort;
   state.manga.page = page;
   els.mangaQ.value = q;
+  if (els.mangaHost) els.mangaHost.value = state.manga.host;
   fillMangaGenres();
   els.mangaGenre.value = genre;
   els.mangaType.value = type;
@@ -1537,6 +1559,7 @@ async function loadManga() {
   const params = new URLSearchParams({
     page: String(m.page),
     sort: m.sort,
+    host: m.host || 'nexus',
     // Na API, `nsfw=0` oculta o conteúdo adulto; é o modo com o sistema ativo.
     nsfw: state.nsfwEnabled ? '0' : '1',
   });
@@ -1554,6 +1577,8 @@ async function loadManga() {
     m.pages = data.pages || 1;
     m.total = data.total || 0;
     m.loaded = true;
+    if (data.host && MANGA_HOSTS.includes(data.host)) m.host = data.host;
+    if (els.mangaHost) els.mangaHost.value = m.host || 'nexus';
     fillMangaGenres(data.genres || []);
     els.mangaGenre.value = m.genre;
 
@@ -1693,7 +1718,7 @@ function renderMangaWork() {
     </div>`;
 
   els.mangaWorkHead.querySelectorAll('.chip-link').forEach((chip) => {
-    chip.addEventListener('click', () => openManga({ genre: chip.dataset.mangaGenre || '' }));
+    chip.addEventListener('click', () => openManga({ genre: chip.dataset.mangaGenre || '', host: w.host || state.manga.host }));
   });
 
   const favBtn = $('#manga-fav-btn');
@@ -2355,6 +2380,25 @@ els.mangaForm.addEventListener('submit', (event) => {
   state.manga.genre = els.mangaGenre.value;
   state.manga.type = els.mangaType.value;
   state.manga.status = els.mangaStatus.value;
+  state.manga.sort = els.mangaSort.value || 'recent';
+  state.manga.page = 1;
+  loadManga();
+});
+
+els.mangaHost?.addEventListener('change', () => {
+  const host = MANGA_HOSTS.includes(els.mangaHost.value) ? els.mangaHost.value : 'nexus';
+  state.manga.host = host;
+  saveMangaHostPref(host);
+  // gêneros/tipos/status são específicos de cada host: começam limpos
+  state.manga.genre = '';
+  state.manga.type = '';
+  state.manga.status = '';
+  els.mangaGenre.value = '';
+  els.mangaType.value = '';
+  els.mangaStatus.value = '';
+  state.mangaGenres = [];
+  fillMangaGenres();
+  state.manga.q = els.mangaQ.value.trim();
   state.manga.sort = els.mangaSort.value || 'recent';
   state.manga.page = 1;
   loadManga();
